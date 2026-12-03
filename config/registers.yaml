@@ -251,6 +251,7 @@ sensors:
     length: 11
     type: char
     class: text
+    absent_state: Not installed
   topic: bus/devices/control_unit_led/version
   name: 'LED-ControlUnit: Version'
   unique_id: dev_cu_led_version
@@ -295,6 +296,7 @@ sensors:
     length: 11
     type: char
     class: text
+    absent_state: Not installed
   topic: bus/devices/other_device_1/version
   name: 'Other Device #1: Version'
   unique_id: dev_1_version
@@ -341,6 +343,7 @@ sensors:
     length: 11
     type: char
     class: text
+    absent_state: Not installed
   topic: bus/devices/other_device_2/version
   name: 'Other Device #2: Version'
   unique_id: dev_2_version
@@ -447,6 +450,7 @@ sensors:
     length: 11
     type: char
     class: text
+    absent_state: Not installed
   topic: bus/devices/other_device_3/version
   name: 'Other Device #3: Version'
   unique_id: dev_3_version
@@ -478,6 +482,7 @@ sensors:
     length: 11
     type: char
     class: text
+    absent_state: Not installed
   topic: bus/devices/other_device_4/version
   name: 'Other Device #4: Version'
   unique_id: dev_4_version
@@ -1140,6 +1145,7 @@ sensors:
     length: 11
     type: char
     class: text
+    absent_state: Not installed
   topic: bus/devices/control_unit_tft_2/version
   name: 'TFT-ControlUnit#2: Version'
   unique_id: dev_cu_tft_2_version
@@ -1186,6 +1192,7 @@ sensors:
     length: 11
     type: char
     class: text
+    absent_state: Not installed
   topic: bus/devices/control_unit_tft_3/version
   name: 'TFT-ControlUnit#3: Version'
   unique_id: dev_cu_tft_3_version

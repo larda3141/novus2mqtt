@@ -68,6 +68,8 @@ pub(crate) struct PendingConfirm {
 pub(crate) const WRITE_CONFIRM_TIMEOUT: Duration = Duration::from_secs(24 * 3600);
 /// Delay before the startup memory dump.
 const DUMP_STARTUP_DELAY: Duration = Duration::from_secs(15);
+/// How long a dump takes to arrive (the master sends it twice, ~1 s each).
+const DUMP_COLLECT_WINDOW: Duration = Duration::from_secs(5);
 /// How long to wait for the unit to answer a dump request.
 const DUMP_ANSWER_TIMEOUT: Duration = Duration::from_secs(10);
 /// Pause between unanswered dump requests, and how many to send.
@@ -122,6 +124,10 @@ pub struct NovusConnector {
     pub(super) dump_pending_reason: Option<(&'static str, Instant)>,
     /// Last memory dump seen on the bus: when, and its trigger.
     pub(super) last_dump: Option<(std::time::SystemTime, &'static str)>,
+    /// While a dump is arriving: end of the collection window, and the
+    /// registers it contained (to mark missing component slots).
+    pub(super) dump_window_until: Option<Instant>,
+    pub(super) dump_seen_regs: std::collections::HashSet<String>,
     /// Ping interval for the systemd watchdog (None when not run with WatchdogSec=).
     watchdog_interval: Option<Duration>,
     last_watchdog_ts: Instant,
@@ -226,6 +232,8 @@ impl NovusConnector {
             dump_next_reason: "bridge_start",
             dump_pending_reason: None,
             last_dump: None,
+            dump_window_until: None,
+            dump_seen_regs: std::collections::HashSet::new(),
             watchdog_interval: None,
             last_watchdog_ts: Instant::now(),
             last_bus_message_ts: Instant::now(),
@@ -598,6 +606,9 @@ impl NovusConnector {
                 self.observe_unit_clock(value_bytes);
             }
             self.confirm_write_if_pending(&register_address, value_bytes);
+            if self.dump_window_until.is_some() {
+                self.dump_seen_regs.insert(register_address.clone());
+            }
 
             // Build payload config from register info
             let payload_cfg = extract_payload_config(&register_info);
@@ -1111,6 +1122,11 @@ impl NovusConnector {
     async fn memory_dump_if_due(&mut self) {
         let now = Instant::now();
 
+        if self.dump_window_until.is_some_and(|until| now >= until) {
+            self.dump_window_until = None;
+            self.publish_absent_states().await;
+        }
+
         if let Some(requested) = self.dump_requested_at {
             if self.last_dump_seen.is_some_and(|seen| seen >= requested) {
                 info!(
@@ -1174,11 +1190,50 @@ impl NovusConnector {
             _ => "unit",
         };
         self.last_dump = Some((std::time::SystemTime::now(), source));
+        self.dump_seen_regs.clear();
+        self.dump_window_until = Some(now + DUMP_COLLECT_WINDOW);
         info!(trigger = source, "Application: memory dump received");
         // Publish the new dump info with the next loop instead of up to 30 s later.
         if let Some(earlier) = now.checked_sub(Duration::from_secs(30)) {
             self.last_diagnostics_ts = earlier;
         }
+    }
+
+    /// A dump contains every register the unit has. Registers with
+    /// `payload.absent_state` (component slots: LED panel, TFT #2/#3, ...)
+    /// that were not in it get that text as their state, e.g. "Not installed".
+    async fn publish_absent_states(&mut self) {
+        let mut absent: Vec<(String, String)> = Vec::new();
+        for (address, info) in &self.novus_mar {
+            let Some(text) = info
+                .pointer("/payload/absent_state")
+                .and_then(|v| v.as_str())
+            else {
+                continue;
+            };
+            if self.dump_seen_regs.contains(address) {
+                continue;
+            }
+            if let Some(topic) = info.get("topic").and_then(|v| v.as_str()) {
+                absent.push((
+                    format!("{}/state", topic.trim_end_matches('/')),
+                    text.to_string(),
+                ));
+            }
+        }
+        if absent.is_empty() {
+            return;
+        }
+        if let Some(ref mqtt) = self.mqtt_client {
+            for (topic, text) in &absent {
+                let payload = json!({ "converted": text, "absent": true }).to_string();
+                mqtt.publish_retain(topic, &payload).await;
+            }
+        }
+        info!(
+            count = absent.len(),
+            "Application: marked registers missing from the dump as absent"
+        );
     }
 
     /// True once per local day when MEM_DUMP_DAILY_AT has passed.

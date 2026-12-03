@@ -580,6 +580,22 @@ only appear in memory dumps (`REQ_MEM_ON_STARTUP`, `bus/system/dump/set`) or
 when the panel changes them. A capture grows by roughly 250–300 MB per day, so
 leave `BUS_DUMP_FILE` unset outside reverse-engineering sessions.
 
+### Dashboard
+
+[`dashboards/novus2mqtt.yaml`](dashboards/novus2mqtt.yaml) is a ready-made
+Home Assistant dashboard with four views: **Overview** (run state, mode, air
+path, temperatures with heat-recovery efficiency, filter and running times in
+readable form, history), **Settings** (all writable parameters, grouped like
+the panel menus), **Time program** (week table and switching points) and
+**Messages & system** (message log, memory dump status and button, bridge and
+component information). It uses core cards only and the entity IDs novus2mqtt
+creates by default.
+
+To install: Settings → Dashboards → Add dashboard → New dashboard from scratch,
+open it, ⋮ → Edit dashboard → ⋮ → Raw configuration editor, and paste the file.
+If you renamed entities, replace their IDs in the file first. Set
+`REQ_MEM_ON_STARTUP=true` so the settings are filled after a bridge restart.
+
 ### Memory dumps and writes
 
 - **Dump status in Home Assistant:** the bridge device has *Last Memory Dump*

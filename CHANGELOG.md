@@ -83,6 +83,14 @@ and this project uses Calendar Versioning (`YYYY.M.D`).
 - TBC register alerts no longer log a warning on every memory dump; they stay
   on the console and log at debug level.
 ### Added
+- **Home Assistant dashboard template** [`dashboards/novus2mqtt.yaml`](dashboards/novus2mqtt.yaml):
+  Overview, Settings, Time program, Messages & system; core cards only.
+- **Absent components show "Not installed":** registers with
+  `payload.absent_state` (LED panel, TFT #2/#3, other device slots) get that
+  state when a memory dump does not contain them, instead of staying unknown.
+- Bridge entities have fixed default entity IDs (`sensor.novus2mqtt_<name>`,
+  `button.novus2mqtt_request_dump`) for new installs, so dashboards work
+  without editing. Existing installs keep their IDs.
 - **Memory-dump scheduler:** `REQ_MEM_ON_STARTUP` dumps 15 s after start and
   retries up to 3 times until the unit answers (the first request after a
   restart is often ignored). `MEM_DUMP_DAILY_AT` adds a daily dump.

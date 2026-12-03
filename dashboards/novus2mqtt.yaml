@@ -1,0 +1,455 @@
+# Home Assistant dashboard for a Paul Novus 300/450 connected through novus2mqtt.
+#
+# Core Lovelace cards only (no HACS). Uses the entity IDs novus2mqtt creates by
+# default (sensor.<unique_id>, sensor.novus2mqtt_<name> for the bridge); if you
+# renamed entities, search and replace them below.
+#
+# Install: Settings → Dashboards → Add dashboard → New dashboard from scratch,
+# open it, ⋮ → Edit dashboard → ⋮ → Raw configuration editor, paste this file.
+#
+# Settings are only sent by the unit in memory dumps: set REQ_MEM_ON_STARTUP=true
+# (and optionally MEM_DUMP_DAILY_AT) or press "Request memory dump", otherwise
+# the Settings view stays empty after a bridge restart.
+#
+# The heat-recovery efficiency finds the four probes by their role in the
+# entity name (Intake, Supply, Extract, Exhaust), so it follows the probe roles
+# set in device.yaml.
+title: Paul Novus
+views:
+  - title: Overview
+    path: overview
+    icon: mdi:hvac
+    type: sections
+    max_columns: 4
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Status
+            icon: mdi:hvac
+          - type: tile
+            entity: sensor.sys_run_state
+            name: Run state
+          - type: tile
+            entity: select.vent_selection_active
+            name: Mode
+            icon: mdi:fan
+            tap_action:
+              action: more-info
+          - type: tile
+            entity: sensor.sys_air_path
+            name: Air path
+          - type: tile
+            entity: sensor.msg_current
+            name: Message
+            icon: mdi:message-alert-outline
+          - type: tile
+            entity: select.vent_selection
+            name: Set mode
+            icon: mdi:fan-speed-2
+            grid_options:
+              columns: 12
+            features:
+              - type: select-options
+          - type: tile
+            entity: sensor.vent_auto_sensor_fan_speed
+            name: 0-10 V input
+            icon: mdi:sine-wave
+      - type: grid
+        cards:
+          - type: heading
+            heading: Temperatures
+            icon: mdi:thermometer
+          - type: tile
+            entity: sensor.status_sensor_t1
+          - type: tile
+            entity: sensor.status_sensor_t2
+          - type: tile
+            entity: sensor.status_sensor_t3
+          - type: tile
+            entity: sensor.status_sensor_t4
+          - type: markdown
+            grid_options:
+              columns: 12
+            content: |-
+              {%- set ns = namespace(intake=none, supply=none, extract=none, exhaust=none) -%}
+              {%- for e in ['sensor.status_sensor_t1', 'sensor.status_sensor_t2', 'sensor.status_sensor_t3', 'sensor.status_sensor_t4'] -%}
+                {%- set n = state_attr(e, 'friendly_name') or '' -%}
+                {%- set v = states(e) -%}
+                {%- if is_number(v) -%}
+                  {%- if 'Intake' in n -%}{%- set ns.intake = v | float -%}
+                  {%- elif 'Supply' in n -%}{%- set ns.supply = v | float -%}
+                  {%- elif 'Extract' in n -%}{%- set ns.extract = v | float -%}
+                  {%- elif 'Exhaust' in n -%}{%- set ns.exhaust = v | float -%}
+                  {%- endif -%}
+                {%- endif -%}
+              {%- endfor -%}
+              {%- if none not in [ns.intake, ns.supply, ns.extract] and (ns.extract - ns.intake) | abs >= 3 -%}
+              **Heat recovery:** {{ ((ns.supply - ns.intake) / (ns.extract - ns.intake) * 100) | round(0) | int }} % of the extract-air heat goes back into the supply air
+              {%- if is_state('sensor.sys_air_path', 'Bypass') %} (bypass open, recovery intentionally off){% endif %}.
+              {%- else -%}
+              **Heat recovery:** not meaningful while indoor and outdoor temperatures are this close.
+              {%- endif %}
+          - type: history-graph
+            title: Last 24 hours
+            hours_to_show: 24
+            grid_options:
+              columns: 12
+            entities:
+              - sensor.status_sensor_t1
+              - sensor.status_sensor_t2
+              - sensor.status_sensor_t3
+              - sensor.status_sensor_t4
+      - type: grid
+        cards:
+          - type: heading
+            heading: Filter and running time
+            icon: mdi:air-filter
+          - type: markdown
+            grid_options:
+              columns: 12
+            content: |-
+              {%- set fr = states('sensor.filter_remaining_runtime') -%}
+              {%- set fi = states('sensor.filter_runtime') -%}
+              {%- set fw = states('sensor.filter_remaining_warning') -%}
+              {%- set tt = states('sensor.sys_op_hours_total') -%}
+              {%- set tf = states('sensor.sys_op_hours_fans') -%}
+              | | |
+              | :-- | --: |
+              | **Filter change due in** | {{ time_until(now() + timedelta(seconds=fr | int), 2) if is_number(fr) else '–' }} |
+              | Filter interval | {{ (fi | int // 86400) ~ ' days' if is_number(fi) else '–' }} |
+              | Warning before change | {{ (fw | int // 86400) ~ ' days' if is_number(fw) else '–' }} |
+              | Unit powered for | {{ time_since(now() - timedelta(seconds=tt | int), 3) if is_number(tt) else '–' }} |
+              | Fans running for | {{ time_since(now() - timedelta(seconds=tf | int), 3) if is_number(tf) else '–' }} |
+          - type: tile
+            entity: sensor.filter_remaining_runtime
+            name: Filter remaining
+            icon: mdi:air-filter
+            grid_options:
+              columns: 12
+      - type: grid
+        cards:
+          - type: heading
+            heading: History
+            icon: mdi:history
+          - type: history-graph
+            title: Mode, air path and run state, 48 hours
+            hours_to_show: 48
+            grid_options:
+              columns: 12
+            entities:
+              - entity: select.vent_selection_active
+                name: Mode
+              - entity: sensor.sys_air_path
+                name: Air path
+              - entity: sensor.sys_run_state
+                name: Run state
+              - entity: sensor.msg_current
+                name: Message
+          - type: history-graph
+            title: 0-10 V input, 48 hours
+            hours_to_show: 48
+            grid_options:
+              columns: 12
+            entities:
+              - entity: sensor.vent_auto_sensor_fan_speed
+                name: 0-10 V input
+
+  - title: Settings
+    path: settings
+    icon: mdi:tune
+    type: sections
+    max_columns: 4
+    sections:
+      - type: grid
+        cards:
+          - type: markdown
+            grid_options:
+              columns: 12
+            content: >-
+              Changes are written to the unit like a panel entry. The unit sends
+              its settings only in memory dumps, so values here refresh after the
+              next dump (daily, at bridge start, or with **Request memory dump**
+              on the *Messages & system* view).
+      - type: grid
+        cards:
+          - type: heading
+            heading: Fan levels
+            icon: mdi:fan
+          - type: entities
+            grid_options:
+              columns: 12
+            entities:
+              - entity: number.vent_fan_speed_reduced
+                name: Level 1 (reduced)
+              - entity: number.vent_fan_speed_nominal
+                name: Level 2 (nominal)
+              - entity: number.vent_fan_speed_purge
+                name: Level 3 (intensive)
+              - entity: number.vent_imbalance_group_1
+                name: Imbalance level 1
+              - entity: number.vent_imbalance_group_2
+                name: Imbalance level 2
+              - entity: number.vent_imbalance_group_3
+                name: Imbalance level 3
+              - entity: number.vent_boost_duration
+                name: Boost duration
+              - entity: number.vent_unoccupied_intensity
+                name: Away ventilation
+              - type: divider
+              - number.vent_fan_speed_1
+              - number.vent_fan_speed_2
+              - number.vent_fan_speed_3
+              - number.vent_fan_speed_4
+              - number.vent_fan_speed_5
+              - number.vent_fan_speed_6
+              - number.vent_fan_speed_7
+      - type: grid
+        cards:
+          - type: heading
+            heading: Bypass and summer
+            icon: mdi:valve
+          - type: entities
+            grid_options:
+              columns: 12
+            entities:
+              - entity: select.bypass_mode
+                name: Bypass
+              - number.bypass_upper_threshold
+              - number.bypass_lower_threshold
+              - number.bypass_hysteresis
+              - number.bypass_closed_below
+              - entity: select.vent_summer_ventilation_mode
+                name: Summer ventilation (units without bypass)
+      - type: grid
+        cards:
+          - type: heading
+            heading: Frost protection
+            icon: mdi:snowflake-thermometer
+          - type: entities
+            grid_options:
+              columns: 12
+            entities:
+              - select.fp_mode
+              - select.fp_defroster_type
+              - entity: select.defroster_brine_mode
+                name: Defroster status
+              - entity: number.fp_min_intake_air_temp
+                name: Minimum supply air temperature
+              - number.fp_safe
+              - number.fp_eco
+              - number.fp_moisture_he
+              - number.defroster_brine_cooling_temp
+      - type: grid
+        cards:
+          - type: heading
+            heading: Post heating and ground heat exchanger
+            icon: mdi:radiator
+          - type: entities
+            grid_options:
+              columns: 12
+            entities:
+              - select.post_heating_type
+              - select.post_heating_mode
+              - number.post_heating_duct_temp
+              - type: divider
+              - select.ghe_mode
+              - number.ghe_min_outside_temp
+              - number.ghe_max_outside_temp
+      - type: grid
+        cards:
+          - type: heading
+            heading: Sensor input (automatic mode)
+            icon: mdi:sine-wave
+          - type: entities
+            grid_options:
+              columns: 12
+            entities:
+              - select.vent_auto_sensor_output
+              - number.vent_auto_sensor_voltage_u_min
+              - number.vent_auto_sensor_voltage_n_min
+              - number.vent_auto_sensor_voltage_u_max
+              - number.vent_auto_sensor_voltage_n_max
+              - number.vent_auto_sensor_current_i_min
+              - number.vent_auto_sensor_current_n_min
+              - number.vent_auto_sensor_current_i_max
+              - number.vent_auto_sensor_current_n_max
+      - type: grid
+        cards:
+          - type: heading
+            heading: Unit and control panel
+            icon: mdi:tablet-dashboard
+          - type: entities
+            grid_options:
+              columns: 12
+            entities:
+              - entity: select.sys_state
+                name: Power (on = running)
+              - select.vent_selection_fallback
+              - select.vent_selection_op_mode
+              - select.vent_selection_op_mode_fallback
+              - select.sys_language
+              - number.screen_dim_degree
+              - number.screen_dim_duration
+
+  - title: Time program
+    path: time-program
+    icon: mdi:calendar-clock
+    type: sections
+    max_columns: 2
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Automatic mode
+            icon: mdi:calendar-clock
+          - type: tile
+            entity: select.vent_auto_mode
+            name: Automatic mode type
+            grid_options:
+              columns: 12
+            features:
+              - type: select-options
+          - type: markdown
+            grid_options:
+              columns: 12
+            content: |-
+              {%- set days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] -%}
+              Time at each level per 8-hour block (L1 reduced, L2 nominal, L3 intensive).
+              The programme only runs in automatic mode with timing.
+
+              | Day | 00–08 | 08–16 | 16–24 |
+              | :-- | :-- | :-- | :-- |
+              {%- for d in range(7) %}
+              | {{ days[d] }} | {{ states('sensor.vent_auto_time_%d_1' | format(d)) }} | {{ states('sensor.vent_auto_time_%d_2' | format(d)) }} | {{ states('sensor.vent_auto_time_%d_3' | format(d)) }} |
+              {%- endfor %}
+      - type: grid
+        cards:
+          - type: heading
+            heading: Switching points
+            icon: mdi:clock-outline
+          - type: markdown
+            grid_options:
+              columns: 12
+            content: |-
+              {%- set days = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] -%}
+              {%- for d in range(7) %}
+              **{{ days[d] }}**
+              {%- for b in range(1, 4) %}
+              {%- set s = state_attr('sensor.vent_auto_time_%d_%d' | format(d, b), 'schedule') %}
+              - {{ s if s else 'not received yet' }}
+              {%- endfor %}
+              {% endfor %}
+
+  - title: Messages & system
+    path: system
+    icon: mdi:information-outline
+    type: sections
+    max_columns: 3
+    sections:
+      - type: grid
+        cards:
+          - type: heading
+            heading: Messages
+            icon: mdi:message-alert-outline
+          - type: tile
+            entity: sensor.msg_current
+            name: Current message
+            grid_options:
+              columns: 12
+          - type: markdown
+            grid_options:
+              columns: 12
+            content: |-
+              Last three messages stored by the unit:
+
+              | # | Message | Date | Time |
+              | :-- | :-- | :-- | :-- |
+              {%- for n in range(1, 4) %}
+              | {{ n }} | {{ states('sensor.msg_error_n%d_code' | format(n)) }} | {{ states('sensor.msg_error_n%d_date' | format(n)) }} | {{ states('sensor.msg_error_n%d_time' | format(n)) }} |
+              {%- endfor %}
+      - type: grid
+        cards:
+          - type: heading
+            heading: Memory dump
+            icon: mdi:database-refresh
+          - type: tile
+            entity: sensor.novus2mqtt_last_dump
+            name: Last memory dump
+          - type: tile
+            entity: sensor.novus2mqtt_last_dump_trigger
+            name: Trigger
+          - type: tile
+            entity: button.novus2mqtt_request_dump
+            name: Request memory dump
+            grid_options:
+              columns: 12
+            tap_action:
+              action: perform-action
+              perform_action: button.press
+              target:
+                entity_id: button.novus2mqtt_request_dump
+              confirmation:
+                text: The unit resends all values; the control panel display flickers for about a second.
+      - type: grid
+        cards:
+          - type: heading
+            heading: Bridge
+            icon: mdi:raspberry-pi
+          - type: entities
+            grid_options:
+              columns: 12
+            entities:
+              - entity: sensor.novus2mqtt_bus_status
+                name: Bus
+              - entity: sensor.novus2mqtt_mqtt_status
+                name: MQTT
+              - entity: sensor.novus2mqtt_bus_rx
+                name: Frames received
+              - entity: sensor.novus2mqtt_bus_tx
+                name: Frames sent
+              - entity: sensor.novus2mqtt_bus_rx_errors
+                name: Receive errors
+              - entity: sensor.novus2mqtt_uptime
+                name: Uptime
+              - entity: sensor.novus2mqtt_version
+                name: Version
+              - entity: sensor.novus2mqtt_cpu_temp
+                name: CPU temperature
+              - entity: sensor.novus2mqtt_memory
+                name: Memory
+              - entity: sensor.novus2mqtt_ip
+                name: IP address
+      - type: grid
+        cards:
+          - type: heading
+            heading: Components
+            icon: mdi:chip
+          - type: entities
+            grid_options:
+              columns: 12
+            entities:
+              - entity: sensor.sys_bus_version
+                name: Bus version
+              - entity: sensor.dev_master_version
+                name: Master
+              - entity: sensor.dev_slave_version
+                name: Fan slave
+              - entity: sensor.dev_ptc_defroster_version
+                name: Defroster
+              - entity: sensor.dev_cu_tft_1_version
+                name: TFT panel 1
+              - entity: sensor.dev_cu_tft_2_version
+                name: TFT panel 2
+              - entity: sensor.dev_cu_tft_3_version
+                name: TFT panel 3
+              - entity: sensor.dev_cu_led_version
+                name: LED panel
+              - entity: sensor.dev_1_version
+                name: Device 1
+              - entity: sensor.dev_2_version
+                name: Device 2
+              - entity: sensor.dev_3_version
+                name: Device 3
+              - entity: sensor.dev_4_version
+                name: Device 4

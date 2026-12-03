@@ -273,6 +273,8 @@ impl NovusConnector {
             let mut payload = json!({
                 "name": name,
                 "unique_id": unique_id,
+                // Fixed default entity ID, so dashboards work on any install
+                "def_ent_id": format!("sensor.novus2mqtt_{suffix}"),
                 "stat_t": diag_topic,
                 "val_tpl": val_tpl,
                 "icon": icon,
@@ -301,6 +303,7 @@ impl NovusConnector {
         let button = json!({
             "name": "Request Memory Dump",
             "unique_id": "novus2mqtt_request_dump",
+            "def_ent_id": "button.novus2mqtt_request_dump",
             "cmd_t": format!("{}/bus/system/dump/set", self.topic_prefix),
             "payload_press": "1",
             "icon": "mdi:database-refresh",
