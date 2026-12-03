@@ -26,3 +26,4 @@ Thumbs.db
 .claude/settings.local.json
 .claude/*.local.json
 CLAUDE.local.md
+captures/

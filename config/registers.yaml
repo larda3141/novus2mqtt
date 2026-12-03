@@ -134,7 +134,9 @@ sensors:
     type: sensor
     config:
       entity_category: diagnostic
-  description: 'Boot/standby state flag. Observed values (2026-04-16): 0 during standby, 1 during reboot/startup. Formerly thought to be a boot-phase counter; now looks more like a two-state ''system up'' indicator. Write-ping address; broadcast at high rate.'
+  description: 'Boot/standby state flag. Observed values (2026-04-16): 0 during standby, 1 during reboot/startup. Formerly thought to be a boot-phase counter; now looks more like a two-state ''system up'' indicator. Write-ping address; broadcast at high rate. 2026-12-03: reads 1 during normal running (fans on, 0x1a = 13).'
+  throttle:
+    max_interval: 300
 - address: '0x09'
   payload:
     length: 16
@@ -227,6 +229,8 @@ sensors:
     config:
       entity_category: diagnostic
   description: 'TFT Control Unit #1 status. Write-ping address. Value: 0x00 when device not present.'
+  throttle:
+    max_interval: 300
 - address: '0x0f'
   payload:
     length: 1
@@ -392,6 +396,8 @@ sensors:
     config:
       entity_category: diagnostic
   description: 'Slave fan-controller alive/health signal. Observed values: 0 when fans are stopped (error, communication lost, or standby), 13 (0x0d) during normal running. The value 13 is a constant ''alive'' magic number — it does NOT track current fan speed (FS1/2/3 changes do not move this register).'
+  throttle:
+    max_interval: 300
 - address: '0x1c'
   payload:
     length: 11
@@ -419,6 +425,8 @@ sensors:
     config:
       entity_category: diagnostic
   description: 'PTC Defroster health status. Write-ping address. Value: 0x01-0x03 when active, 0x00 when missing.'
+  throttle:
+    max_interval: 300
 - address: '0x1f'
   payload:
     length: 11

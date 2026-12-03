@@ -559,6 +559,25 @@ the TFT panel menus and instruct you when to press `m` (marker) or `b`
 analysed to map display actions onto register writes. Script `01` is a
 read-only walk; `02`–`04` cover low-risk write tests.
 
+`scripts/rev_eng/analyze_dump.py` summarises one or more `BUS_DUMP_FILE`
+captures against `config/registers.yaml`:
+
+```bash
+python3 scripts/rev_eng/analyze_dump.py captures/bus_dump*.log        # changing, TBC and unknown registers
+python3 scripts/rev_eng/analyze_dump.py --all captures/bus_dump.log   # every register seen
+```
+
+It lists parse problems (unknown addresses with their raw bytes, short or
+malformed blocks), registers defined but never seen, and per register how often
+it was seen, how many distinct values it had and when it last changed.
+
+In steady state the bus carries about 60 frames per second, but only a dozen
+registers: the clock, the T1–T4 temperatures, the operating-hour and filter
+counters and the 1-byte health writes (`0x08`, `0x0e`, `0x1a`, `0x1d`). Settings
+only appear in memory dumps (`REQ_MEM_ON_STARTUP`, `bus/system/dump/set`) or
+when the panel changes them. A capture grows by roughly 250–300 MB per day, so
+leave `BUS_DUMP_FILE` unset outside reverse-engineering sessions.
+
 ## License
 
 This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.

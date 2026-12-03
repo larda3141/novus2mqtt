@@ -44,8 +44,20 @@ and this project uses Calendar Versioning (`YYYY.M.D`).
   a busy block listed ~17 switching points, over Home Assistant's
   255-character limit, and the sensor showed `unknown`. The full schedule and
   the 32 slot levels move to attributes (`schedule`, `slots`).
+- **1-byte register writes were never decoded**: payloads of exactly 3 bytes
+  were dropped as "write pings", but they are `[address, 0x00, value]` writes.
+  Boot/standby flag (`0x08`), TFT #1 status (`0x0e`), fan-controller health
+  (`0x1a`) and PTC defroster health (`0x1d`) now publish. They arrive several
+  times a second, so they get a 300 s heartbeat and publish on change.
+- **Unknown registers were invisible**: the splitter stepped over unknown
+  addresses one byte at a time, so the "UNKNOWN register" alert could never
+  fire and value bytes could be misread as register addresses. An unknown
+  register is now kept as its own block up to the next plausible known block,
+  and the alert logs its raw bytes.
 
 ### Added
+- `scripts/rev_eng/analyze_dump.py`: summarises `BUS_DUMP_FILE` captures
+  (unknown and TBC registers, registers never seen, value changes).
 - `json_attr_tpl` in a register's `home_assistant.config` adds attributes to
   the entity; `json_attr_t` defaults to the state topic.
 

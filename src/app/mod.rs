@@ -477,8 +477,10 @@ impl NovusConnector {
             return;
         }
 
-        // Skip write pings (payload length <= 3)
-        if data.len() <= 3 {
+        // A 3-byte payload is a 1-byte register write ([addr, 0x00, value]),
+        // e.g. 0x1a fan-controller health or 0x1d PTC defroster health, sent
+        // several times a second. Shorter payloads carry no value.
+        if data.len() < 3 {
             return;
         }
 
@@ -495,7 +497,7 @@ impl NovusConnector {
             let register_address = format!("0x{:02x}", reg_data[0]);
 
             // Rev-eng aid: flag unknown / TBC registers in the console on first sight.
-            self.highlight_reg_if_new(&register_address);
+            self.highlight_reg_if_new(&register_address, reg_data);
 
             // Note: mqtt_publish=false is handled inline below by emitting
             // an `[omitted]` tag on the activity line, so we don't early-return.
@@ -617,43 +619,15 @@ impl NovusConnector {
     }
 
     /// Split a memory write payload into individual register blocks.
-    ///
-    /// Each register block is [address, 0x00, value_bytes...].
-    /// Uses config-defined payload lengths to determine block boundaries.
+    /// See [`split_register_blocks`].
     fn split_register_blocks(&self, data: &[u8]) -> Vec<Vec<u8>> {
-        let mut registers: Vec<Vec<u8>> = Vec::new();
-        let mut i = 0;
-
-        while i < data.len() {
-            let addr = data[i];
-            let addr_key = format!("0x{:02x}", addr);
-
-            // Look up expected payload length from config
-            let expected_len = self
-                .novus_mar
-                .get(&addr_key)
+        split_register_blocks(data, |addr| {
+            self.novus_mar
+                .get(&format!("0x{addr:02x}"))
                 .and_then(|info| info.pointer("/payload/length"))
                 .and_then(|v| v.as_u64())
-                .unwrap_or(0) as usize;
-
-            if expected_len == 0 {
-                // Unknown register — skip this byte and try next
-                i += 1;
-                continue;
-            }
-
-            // Total block size: address(1) + separator(1) + value(expected_len)
-            let block_size = 2 + expected_len;
-            if i + block_size > data.len() {
-                // Not enough data remaining
-                break;
-            }
-
-            registers.push(data[i..i + block_size].to_vec());
-            i += block_size;
-        }
-
-        registers
+                .unwrap_or(0) as usize
+        })
     }
 
     fn build_mar_from_config(&mut self, device_config: &DeviceConfig) {
@@ -764,7 +738,7 @@ impl NovusConnector {
 
     /// Emit a colored console alert the first time we see an unknown or TBC
     /// register on the bus. Dedupes per session. Gated by `HIGHLIGHT_UNKNOWN_REGS`.
-    fn highlight_reg_if_new(&mut self, reg_addr: &str) {
+    fn highlight_reg_if_new(&mut self, reg_addr: &str, raw_block: &[u8]) {
         if !self.config.highlight_unknown_regs {
             return;
         }
@@ -783,10 +757,15 @@ impl NovusConnector {
         };
 
         if !self.novus_mar.contains_key(reg_addr) {
+            let hex: String = raw_block
+                .iter()
+                .map(|b| format!("{b:02x}"))
+                .collect::<Vec<_>>()
+                .join(" ");
             eprintln!(
-                "{mag_on}⚠ UNKNOWN register {reg_addr}  — not in registers.yaml. Press 'm' + note what you just did!{off}"
+                "{mag_on}⚠ UNKNOWN register {reg_addr} [{hex}] — not in registers.yaml. Press 'm' + note what you just did!{off}"
             );
-            tracing::warn!(addr = %reg_addr, status = "unknown", "unmapped register on bus");
+            tracing::warn!(addr = %reg_addr, status = "unknown", bytes = %hex, "unmapped register on bus");
             self.reg_highlighter_seen.insert(reg_addr.to_string());
         } else if self.tbc_addresses.contains(reg_addr) {
             let name = self
@@ -1160,4 +1139,101 @@ fn find_available_dump_path(base: &str) -> String {
 
     // Fallback: overwrite the original
     base.to_string()
+}
+
+/// Split a memory write payload into register blocks `[address, 0x00, value…]`.
+///
+/// `len_of(addr)` returns the configured value length (0 = unknown address).
+/// An unknown address keeps its bytes up to the next position that looks like
+/// a known block (known address, 0x00 separator, value fits), so it surfaces as
+/// its own block instead of being skipped byte by byte, which could misread
+/// its value bytes as register addresses.
+pub(crate) fn split_register_blocks(data: &[u8], len_of: impl Fn(u8) -> usize) -> Vec<Vec<u8>> {
+    let looks_known = |j: usize| -> bool {
+        let n = len_of(data[j]);
+        n > 0 && j + 1 < data.len() && data[j + 1] == 0x00 && j + 2 + n <= data.len()
+    };
+
+    let mut registers: Vec<Vec<u8>> = Vec::new();
+    let mut i = 0;
+    while i < data.len() {
+        let expected_len = len_of(data[i]);
+        if expected_len == 0 {
+            let mut j = i + 2;
+            while j < data.len() && !looks_known(j) {
+                j += 1;
+            }
+            let j = j.min(data.len());
+            registers.push(data[i..j].to_vec());
+            i = j;
+            continue;
+        }
+
+        // Total block size: address(1) + separator(1) + value(expected_len)
+        let block_size = 2 + expected_len;
+        if i + block_size > data.len() {
+            break;
+        }
+        registers.push(data[i..i + block_size].to_vec());
+        i += block_size;
+    }
+    registers
+}
+
+#[cfg(test)]
+mod split_tests {
+    use super::split_register_blocks;
+
+    fn lens(addr: u8) -> usize {
+        match addr {
+            0x44 => 1,
+            0x81..=0x84 => 2,
+            0x1a => 1,
+            _ => 0,
+        }
+    }
+
+    #[test]
+    fn splits_known_blocks() {
+        let data = [
+            0x44, 0x00, 0x5c, 0x81, 0x00, 0xc8, 0x00, 0x83, 0x00, 0xd7, 0x00,
+        ];
+        let blocks = split_register_blocks(&data, lens);
+        assert_eq!(
+            blocks,
+            vec![
+                vec![0x44, 0x00, 0x5c],
+                vec![0x81, 0x00, 0xc8, 0x00],
+                vec![0x83, 0x00, 0xd7, 0x00]
+            ]
+        );
+    }
+
+    #[test]
+    fn single_byte_write() {
+        assert_eq!(
+            split_register_blocks(&[0x1a, 0x00, 0x0d], lens),
+            vec![vec![0x1a, 0x00, 0x0d]]
+        );
+    }
+
+    #[test]
+    fn unknown_register_kept_and_resynced() {
+        // 0xa0 is unknown; its value bytes contain 0x44 (known) but not followed by 0x00
+        let data = [0xa0, 0x00, 0x44, 0x07, 0x81, 0x00, 0xc8, 0x00];
+        let blocks = split_register_blocks(&data, lens);
+        assert_eq!(
+            blocks,
+            vec![vec![0xa0, 0x00, 0x44, 0x07], vec![0x81, 0x00, 0xc8, 0x00]]
+        );
+    }
+
+    #[test]
+    fn unknown_register_at_end() {
+        let blocks = split_register_blocks(&[0x44, 0x00, 0x01, 0xa0, 0x00, 0x02, 0x03], lens);
+        assert_eq!(
+            blocks,
+            vec![vec![0x44, 0x00, 0x01], vec![0xa0, 0x00, 0x02, 0x03]]
+        );
+    }
 }
