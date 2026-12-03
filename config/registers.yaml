@@ -386,16 +386,23 @@ sensors:
   payload:
     length: 1
     type: byte
-  topic: bus/devices/slave/health_status
-  expose_ha: false
-  name: Slave Health Status
-  unique_id: dev_slave_health
+    class: air_path
+  topic: bus/system/air_path
+  name: Air Path
+  unique_id: sys_air_path
   operations: RO
   home_assistant:
     type: sensor
     config:
-      entity_category: diagnostic
-  description: 'Slave fan-controller alive/health signal. Observed values: 0 when fans are stopped (error, communication lost, or standby), 13 (0x0d) during normal running. The value 13 is a constant ''alive'' magic number — it does NOT track current fan speed (FS1/2/3 changes do not move this register).'
+      icon: mdi:valve
+      dev_cla: enum
+      options:
+      - Heat recovery
+      - Bypass
+      - Bypass moving
+      - Unknown
+      json_attr_tpl: '{{ {"bypass_open": value_json.bypass_open, "heat_recovery": value_json.heat_recovery, "raw": value_json.raw} | tojson }}'
+  description: 'Status bits of the air path, broadcast as a 1-byte write several times a second. Bit 0x08 = heat recovery, 0x20 = bypass open, both = flap moving (novus300_Rs485 by BenPru). 0x0d during normal running with the bypass closed; 0x01 seen during a memory dump. Previously misread as a constant slave alive value.'
   throttle:
     max_interval: 300
 - address: '0x1c'
@@ -415,16 +422,24 @@ sensors:
   payload:
     length: 1
     type: byte
-  topic: bus/devices/ptc_defroster/health_status
-  expose_ha: false
-  name: PTC Defroster Health Status
-  unique_id: dev_ptc_defroster_health
+    class: enum
+    options:
+      '00': Stopped
+      '01': Running
+      '03': Starting
+  topic: bus/system/run_state
+  name: Run State
+  unique_id: sys_run_state
   operations: RO
   home_assistant:
     type: sensor
     config:
-      entity_category: diagnostic
-  description: 'PTC Defroster health status. Write-ping address. Value: 0x01-0x03 when active, 0x00 when missing.'
+      icon: mdi:power
+      options:
+      - Stopped
+      - Running
+      - Starting
+  description: 'Run state of the unit: 0 stopped, 1 running, 3 starting (novus300_Rs485 by BenPru). Broadcast as a 1-byte write several times a second. Previously misread as PTC defroster health.'
   throttle:
     max_interval: 300
 - address: '0x1f'
@@ -580,7 +595,7 @@ sensors:
     type: sensor
     config:
       entity_category: diagnostic
-  description: 'System status bitmask. Value: 0x5C (01011100). Sent every ~1s alongside temperatures. Write-ping address. Bits may indicate: bypass state, defroster state, fan running, system mode.'
+  description: 'System status bitmask, value 0x5c, sent about every second alongside the temperatures. Meaning of the bits unknown; also unidentified in (novus300_Rs485 by BenPru).'
   suppress_activity: true
   publish: false
 - address: '0x45'
@@ -628,7 +643,7 @@ sensors:
     class: temperature
   topic: bus/frost_protection/thresholds/supply_air_hysteresis
   expose_ha: false
-  name: Frost Protection Supply Air Hysteresis (unconfirmed)
+  name: Frost Protection Supply Air Hysteresis
   unique_id: fp_supply_air_hysteresis
   operations: RO
   home_assistant:
@@ -638,8 +653,7 @@ sensors:
       unit_of_meas: K
       dev_cla: temperature
       val_tpl: '{{ value_json.converted | float }}'
-  description: 'UNCONFIRMED: Frost protection supply air hysteresis. Value: 5 (0.5K if decimals=1). Between Frost Protection Min Intake Air Temp (0x47) and Bypass Closed Below (0x49). Manual ref: anti-freeze protection threshold minimum supply air temperature factory 5.0 C.'
-  tbc: true
+  description: 'Frost protection supply air hysteresis, 0,5-5,0 K on the panel; confirmed from panel captures (novus300_Rs485 by BenPru).'
 - address: '0x55'
   payload:
     length: 2
@@ -659,7 +673,7 @@ sensors:
       unit_of_meas: '%'
       icon: mdi:fan
       expire_after: 300
-  description: Percentage of fan speed according to the sensor output.
+  description: '0-10 V control signal the unit measures on its sensor input, in 0,1 percent (1000 = 100 %). The input signal, not the real fan speed (novus300_Rs485 by BenPru).'
   throttle:
     min_change: 1.0
     max_interval: 300
@@ -731,7 +745,7 @@ sensors:
     class: temperature
   topic: bus/post_heating/hysteresis
   expose_ha: false
-  name: Post-Heating Hysteresis (unconfirmed)
+  name: Post-Heating Hysteresis
   unique_id: post_heating_hysteresis
   operations: RO
   home_assistant:
@@ -741,8 +755,7 @@ sensors:
       unit_of_meas: K
       dev_cla: temperature
       val_tpl: '{{ value_json.converted | float }}'
-  description: 'UNCONFIRMED: Post-heating hysteresis (0.5K if decimals=1). Value: 5. In post-heating settings block near 0x5a-0x5b.'
-  tbc: true
+  description: 'Reheater hysteresis, 0,5-5,0 K on the panel; confirmed from panel captures (novus300_Rs485 by BenPru).'
 - address: '0x5d'
   payload:
     length: 1
@@ -788,7 +801,7 @@ sensors:
     class: temperature
   topic: bus/ground_pipe_diverter_valve/hysteresis
   expose_ha: false
-  name: GHE-Flap Hysteresis (unconfirmed)
+  name: GHE-Flap Hysteresis
   unique_id: ghe_hysteresis
   operations: RO
   home_assistant:
@@ -798,8 +811,7 @@ sensors:
       unit_of_meas: K
       dev_cla: temperature
       val_tpl: '{{ value_json.converted | float }}'
-  description: 'UNCONFIRMED: GHE-flap switching hysteresis. Value: 5 (0.5K if decimals=1). Between GHE-Flap Upper Threshold (0x60) and Bypass Check (0x62). Mirrors bypass hysteresis pattern (0x43=0.5K).'
-  tbc: true
+  description: 'Ground heat exchanger flap hysteresis, 0,5-5,0 K on the panel; confirmed from panel captures (novus300_Rs485 by BenPru).'
 - address: '0x62'
   payload:
     length: 1
@@ -823,7 +835,7 @@ sensors:
     class: temperature
   topic: bus/frost_protection/thresholds/min_supply_air_temperature
   expose_ha: false
-  name: Frost Protection Min Supply Air Temp (unconfirmed)
+  name: Frost Protection Block 0x7c (unconfirmed)
   unique_id: fp_min_supply_air_temp
   operations: RO
   home_assistant:
@@ -833,7 +845,7 @@ sensors:
       unit_of_meas: °C
       dev_cla: temperature
       val_tpl: '{{ value_json.converted | float }}'
-  description: 'UNCONFIRMED: Frost protection minimum supply air temperature threshold. Value: 5 (5.0 C). Manual ref: anti-freeze protection threshold minimum supply air temperature factory 5.0 C. Between Frost Protection Mode (0x7b) and Frost Protection Sensor Ref (0x7d).'
+  description: 'UNCONFIRMED: unknown byte in the frost protection block (value 5). The minimum supply air temperature is 0x47 (novus300_Rs485 by BenPru), not this register.'
   tbc: true
 - address: '0x7d'
   payload:
@@ -1333,7 +1345,7 @@ controls:
       - Running
       icon: mdi:power
       expire_after: 300
-  description: 'System State.Settings: Running, Standby'
+  description: 'System state: 0 standby, 1 running. novus300_Rs485 switches the unit on with 07 00 01 90 00 00 and off with 07 00 00; the unit accepts on only about 30 s after off. This select writes a single byte, untested.'
 - address: '0x18'
   payload:
     length: 1
@@ -1366,6 +1378,9 @@ controls:
       '7300': Unavailable
       '7700': Inactive
       '7f00': Active
+      'f300': Unavailable, summer ventilation
+      'f700': Inactive, summer ventilation
+      'ff00': Active, summer ventilation
     class: enum
   topic: bus/bypass/mode
   name: Bypass Mode
@@ -1378,38 +1393,43 @@ controls:
       - Unavailable
       - Inactive
       - Active
+      - Unavailable, summer ventilation
+      - Inactive, summer ventilation
+      - Active, summer ventilation
       entity_category: config
       expire_after: 300
-  description: 'By-pass mode.Settings: Unavailable, Inactive, ActiveFactory settings: Active'
+  description: 'Bypass installation word. The low byte always has 0x73 set; bit 0x04 = bypass installed, 0x08 = bypass active, 0x80 = summer ventilation on (novus300_Rs485 by BenPru). 0x77 = installed, inactive.'
 - address: '0x1e'
   payload:
     length: 1
     type: byte
     options:
+      '08': Not installed
       '10': Unavailable
       '0c': Inactive
       '1c': Active
     class: enum
   topic: bus/defroster/brine_defroster/mode
-  name: Brine Defroster Mode
+  name: Defroster Status
   unique_id: defroster_brine_mode
   operations: RW
   home_assistant:
     type: select
     config:
       options:
+      - Not installed
       - Unavailable
       - Inactive
       - Active
       entity_category: config
       expire_after: 300
-  description: 'Brine Defroster ModeSettings: Unavailable, Inactive, ActiveFactory setting: Active'
+  description: 'Short defroster status from the memory dump: 0x08 = no defroster, 0x0c / 0x1c = installed (novus300_Rs485 by BenPru). Panel writes carry 4 bytes (0c 7f 00 type), the last byte being the type: 1 electric, 2 PTC, 3 brine; this decoder reads such a write as 0x1e plus 0x7f.'
 - address: '0x21'
   payload:
     length: 1
     type: byte
     options:
-      '00': Unavailable
+      '00': Not installed
       '04': Inactive
       '0c': Active
     class: enum
@@ -1421,18 +1441,18 @@ controls:
     type: select
     config:
       options:
-      - Unavailable
+      - Not installed
       - Inactive
       - Active
       icon: mdi:radiator
       entity_category: config
-  description: 'Post Heating ModeSettings: Unavailable, Inactive, ActiveFactory setting: Unavailable'
+  description: 'Reheater. 0 = none. Panel writes carry 4 bytes (0c 80 00 type): 0 none, 1 electric, 3 hot water (novus300_Rs485 by BenPru).'
 - address: '0x24'
   payload:
     length: 1
     type: byte
     options:
-      '00': Unavailable
+      '00': Not installed
       '04': Inactive
       '0c': Active
     class: enum
@@ -1444,11 +1464,11 @@ controls:
     type: select
     config:
       options:
-      - Unavailable
+      - Not installed
       - Inactive
       - Active
       entity_category: config
-  description: 'Geothermal Heat Exchnger Flap Mode.Setting: Unavailable, Inactive, ActiveFactory setting: Unavailable'
+  description: 'Ground heat exchanger flap: 0 = not installed, 4 = installed (novus300_Rs485 by BenPru).'
 - address: '0x26'
   payload:
     length: 5
@@ -1476,11 +1496,12 @@ controls:
     length: 1
     type: byte
     options:
+      '00': Standby
       '01': Preset 1
       '02': Preset 2
       '03': Preset 3
       '04': Boost
-      '05': Abwesend
+      '05': Away
       '06': Auto
       '07': Level 1
       '08': Level 2
@@ -1493,16 +1514,18 @@ controls:
   topic: bus/ventilation/selection/active
   name: Ventilation Active Level or Preset
   unique_id: vent_selection_active
+  description: 'Mode the unit actually applies (0 standby, 1-3 presets, 4 boost, 5 away, 6 automatic). Boost runs as an overlay on the requested mode (0x29) (novus300_Rs485 by BenPru).'
   operations: RW
   home_assistant:
     type: select
     config:
       options:
+      - Standby
       - Preset 1
       - Preset 2
       - Preset 3
       - Boost
-      - Abwesend
+      - Away
       - Auto
       - Level 1
       - Level 2
@@ -1522,7 +1545,7 @@ controls:
       '02': Preset 2
       '03': Preset 3
       '04': Boost
-      '05': Abwesend
+      '05': Away
       '06': Auto
       '07': Level 1
       '08': Level 2
@@ -1535,6 +1558,7 @@ controls:
   topic: bus/ventilation/selection
   name: Ventilation Selected Level or Preset
   unique_id: vent_selection
+  description: 'Mode command register: the panel writes the requested mode here (novus300_Rs485 by BenPru).'
   operations: RW
   home_assistant:
     type: select
@@ -1544,7 +1568,7 @@ controls:
       - Preset 2
       - Preset 3
       - Boost
-      - Abwesend
+      - Away
       - Auto
       - Level 1
       - Level 2
@@ -1563,7 +1587,7 @@ controls:
       '01': Preset 1
       '02': Preset 2
       '03': Preset 3
-      '05': Abwesend
+      '05': Away
       '06': Auto
       '07': Level 1
       '08': Level 2
@@ -1576,6 +1600,7 @@ controls:
   topic: bus/ventilation/selection/fallback
   name: Ventilation Fallback Level or Preset
   unique_id: vent_selection_fallback
+  description: 'Requested mode, kept while boost runs as an overlay on top of it; 0x27 shows the mode applied (novus300_Rs485 by BenPru).'
   operations: RW
   home_assistant:
     type: select
@@ -1584,7 +1609,7 @@ controls:
       - Preset 1
       - Preset 2
       - Preset 3
-      - Abwesend
+      - Away
       - Auto
       - Level 1
       - Level 2
@@ -2078,8 +2103,8 @@ controls:
     decimals: 1
     signed: true
     unit_of_measurement: °C
-    min: 20
-    max: 30
+    min: 15
+    max: 35
     step: 0.5
     class: temperature
   topic: bus/bypass/thresholds/upper_threshold
@@ -2090,8 +2115,8 @@ controls:
     type: number
     config:
       val_tpl: '{{ value_json.converted | float }}'
-      min: 20
-      max: 30
+      min: 15
+      max: 35
       step: 0.5
       unit_of_meas: °C
       mode: box
@@ -2104,8 +2129,8 @@ controls:
     decimals: 1
     signed: true
     unit_of_measurement: °C
-    min: 13
-    max: 19.5
+    min: 10
+    max: 30
     step: 0.5
     class: temperature
   topic: bus/bypass/thresholds/lower_threshold
@@ -2116,8 +2141,8 @@ controls:
     type: number
     config:
       val_tpl: '{{ value_json.converted | float }}'
-      min: 13
-      max: 19.5
+      min: 10
+      max: 30
       step: 0.5
       unit_of_meas: °C
       mode: box
@@ -2130,8 +2155,8 @@ controls:
     decimals: 1
     signed: false
     unit_of_measurement: K
-    min: 0.5
-    max: 18
+    min: 0.1
+    max: 5
     step: 0.5
     class: temperature
   topic: bus/bypass/thresholds/hysteresis
@@ -2142,8 +2167,8 @@ controls:
     type: number
     config:
       val_tpl: '{{ value_json.converted | float }}'
-      min: 0.5
-      max: 18
+      min: 0.1
+      max: 5
       step: 0.5
       unit_of_meas: K
       mode: box
@@ -2158,7 +2183,7 @@ controls:
     unit_of_measurement: °C
     class: temperature
   topic: bus/frost_protection/thresholds/min_intake_air_temperature
-  name: Frost Protection Minimum Intake Air Temperature
+  name: Frost Protection Minimum Supply Air Temperature
   unique_id: fp_min_intake_air_temp
   operations: RW
   home_assistant:
@@ -2169,9 +2194,9 @@ controls:
       unit_of_meas: °C
       mode: box
       entity_category: config
-      min: -20
-      max: 10
-  description: 'Anti-freeze protection threshold minimum supply air temperature [t_int_min].Factory setting: 5.0 °C'
+      min: 0
+      max: 15
+  description: 'Frost protection: minimum supply air temperature, 0,0-15,0 C on the panel (novus300_Rs485 by BenPru). The unique_id keeps its old intake name so existing entity IDs stay.'
 - address: '0x49'
   payload:
     length: 2
@@ -2179,8 +2204,8 @@ controls:
     decimals: 1
     signed: true
     unit_of_measurement: °C
-    min: 12
-    max: 20
+    min: 10
+    max: 30
     step: 0.5
     class: temperature
   topic: bus/bypass/thresholds/closed_below
@@ -2191,8 +2216,8 @@ controls:
     type: number
     config:
       val_tpl: '{{ value_json.converted | float }}'
-      min: 12
-      max: 20
+      min: 10
+      max: 30
       step: 0.5
       unit_of_meas: °C
       mode: box
@@ -2218,7 +2243,7 @@ controls:
       unit_of_meas: °C
       mode: box
       entity_category: config
-      min: -20
+      min: -10
       max: 10
   description: 'Anti-freeze protection threshold intake air safe.Factory setting: 0.0°C'
 - address: '0x4b'
@@ -2241,8 +2266,8 @@ controls:
       unit_of_meas: °C
       mode: box
       entity_category: config
-      min: -20
-      max: 10
+      min: -15
+      max: 5
   description: 'Anti-freeze protection threshold intake air eco.Factory setting: -2.0 °C'
 - address: '0x4c'
   payload:
@@ -2265,7 +2290,7 @@ controls:
       mode: box
       entity_category: config
       min: -20
-      max: 10
+      max: 0
   description: 'Anti-freeze protection threshold intake air moisture heat exchanger.Factory setting: -8.0 °C'
 - address: '0x4d'
   payload:
@@ -2487,8 +2512,8 @@ controls:
     decimals: 1
     signed: true
     unit_of_measurement: °C
-    min: 15
-    max: 60
+    min: 20
+    max: 70
     step: 0.5
     class: temperature
   topic: bus/post_heating/duct_temperature
@@ -2499,8 +2524,8 @@ controls:
     type: number
     config:
       val_tpl: '{{ value_json.converted | float }}'
-      min: 15
-      max: 60
+      min: 20
+      max: 70
       step: 0.5
       unit_of_meas: °C
       mode: box

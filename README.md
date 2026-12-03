@@ -557,7 +557,8 @@ See [`scripts/rev_eng/`](scripts/rev_eng/) for guided markdown scripts that walk
 the TFT panel menus and instruct you when to press `m` (marker) or `b`
 (bookmark). The resulting bus-dump windows between markers are what gets
 analysed to map display actions onto register writes. Script `01` is a
-read-only walk; `02`–`04` cover low-risk write tests.
+read-only walk; `02`–`04` cover low-risk write tests. For register meanings
+found by other projects, see [CREDITS.md](CREDITS.md).
 
 `scripts/rev_eng/analyze_dump.py` summarises one or more `BUS_DUMP_FILE`
 captures against `config/registers.yaml`:
@@ -577,6 +578,12 @@ counters and the 1-byte health writes (`0x08`, `0x0e`, `0x1a`, `0x1d`). Settings
 only appear in memory dumps (`REQ_MEM_ON_STARTUP`, `bus/system/dump/set`) or
 when the panel changes them. A capture grows by roughly 250–300 MB per day, so
 leave `BUS_DUMP_FILE` unset outside reverse-engineering sessions.
+
+## Credits
+
+Several register meanings come from BenPru's Home Assistant integration
+[novus300_Rs485](https://github.com/BenPru/novus300_Rs485). See
+[CREDITS.md](CREDITS.md) for what was taken over.
 
 ## License
 

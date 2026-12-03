@@ -71,15 +71,37 @@ pub fn build_mqtt_payload(
                         .collect::<String>()
                         .trim()
                         .to_string();
-                    if text.is_empty() || text.chars().all(|c| c == ' ') {
-                        converted = Some(Value::String(format!("0x{code:02X}")));
-                    } else {
-                        converted = Some(Value::String(format!("0x{code:02X}: {text}")));
+                    let name = message_code_name(code);
+                    converted = Some(Value::String(match (name, text.is_empty()) {
+                        (Some(n), true) => n.to_string(),
+                        (Some(n), false) => format!("{n}: {text}"),
+                        (None, true) => format!("0x{code:02X}"),
+                        (None, false) => format!("0x{code:02X}: {text}"),
+                    }));
+                    if let Some(n) = name {
+                        mqtt_payload.insert("name".into(), json!(n));
                     }
                     mqtt_payload.insert("code".into(), json!(format!("0x{code:02X}")));
                     if !text.is_empty() {
                         mqtt_payload.insert("message".into(), Value::String(text));
                     }
+                }
+                "air_path" if !value_bytes.is_empty() => {
+                    // Register 0x1a status bits (decoding from novus300_Rs485):
+                    // 0x08 = heat recovery, 0x20 = bypass open, both = flap moving.
+                    let word = value_bytes[0];
+                    let heat_recovery = word & 0x08 != 0;
+                    let bypass = word & 0x20 != 0;
+                    let path = match (heat_recovery, bypass) {
+                        (true, true) => "Bypass moving",
+                        (false, true) => "Bypass",
+                        (true, false) => "Heat recovery",
+                        (false, false) => "Unknown",
+                    };
+                    converted = Some(Value::String(path.into()));
+                    mqtt_payload.insert("heat_recovery".into(), Value::Bool(heat_recovery));
+                    mqtt_payload.insert("bypass_open".into(), Value::Bool(bypass));
+                    mqtt_payload.insert("raw".into(), json!(word));
                 }
                 "bitwise" if !value_bytes.is_empty() => {
                     // Time program: 2 bits per quarter hour, 4 quarters per byte
@@ -154,8 +176,10 @@ pub fn build_mqtt_payload(
                 converted = Some(Value::String(s));
             }
             "counter" if value_bytes.len() >= 5 => {
+                // [minute, hour, days_lo, days_hi, years]; the day count is
+                // 16-bit (byte 3 is its high byte, decoding from novus300_Rs485).
                 let years = value_bytes[4] as u64;
-                let days = value_bytes[2] as u64;
+                let days = u64::from(u16::from_le_bytes([value_bytes[2], value_bytes[3]]));
                 let hours = value_bytes[1] as u64;
                 let minutes = value_bytes[0] as u64;
                 let total_seconds =
@@ -417,6 +441,35 @@ pub fn encode_command_payload(
 }
 
 /// Pad bytes to 4 bytes for integer conversion.
+/// Names for the message code byte (registers 0x09, 0x0a, 0x88, 0x8b).
+/// Table from novus300_Rs485 (BenPru), taken from the Paul manual.
+fn message_code_name(code: u8) -> Option<&'static str> {
+    Some(match code {
+        0x00 => "None",
+        0x41 => "Filter change",
+        0x81 => "Sensor 1 error",
+        0x82 => "Sensor 2 error",
+        0x83 => "Input error",
+        0x84 => "Sensor 4 error",
+        0x85 => "Supply air too cold",
+        0x86 => "Intake air too cold",
+        0x87 => "Fan 1 Hall sensor error",
+        0x88 => "Fan 2 Hall sensor error",
+        0x89 => "Bypass error",
+        0xC0 => "Bus version incompatible",
+        0xC1 => "Too many bus devices",
+        0xC2 => "Fan slave missing",
+        0xC3 => "Fan slave communication error",
+        0xC4 => "Communication error",
+        0xC5 => "Heater communication error",
+        0xC6 => "Ground heat exchanger flap communication error",
+        0xC7 => "Defroster communication error",
+        0xC8 => "Heating does not switch off",
+        0xC9 => "Control unit error",
+        _ => return None,
+    })
+}
+
 const TIME_PROGRAM_LEVELS: [&str; 4] = ["Off", "L1", "L2", "L3"];
 
 fn clock(minute: usize) -> String {
@@ -553,6 +606,53 @@ fn day_of_week(year: i32, month: u8, day: u8) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn cfg_class(class: &str, len: u32) -> Option<PayloadConfig> {
+        let yaml = format!("length: {len}\ntype: byte\nclass: {class}\n");
+        Some(serde_yaml_ng::from_str(&yaml).unwrap())
+    }
+
+    #[test]
+    fn test_counter_days_are_16_bit() {
+        let cfg: Option<PayloadConfig> =
+            Some(serde_yaml_ng::from_str("length: 5\ntype: counter\n").unwrap());
+        // 4 years, 315 days (0x013b), 17:30
+        let payload = build_mqtt_payload(&cfg, &[0x1e, 0x11, 0x3b, 0x01, 0x04]);
+        let expected = ((4 * 365 + 315) * 24 + 17) * 3600 + 30 * 60;
+        assert_eq!(payload.get("converted").unwrap(), &json!(expected));
+    }
+
+    #[test]
+    fn test_message_code_names() {
+        let mut bytes = vec![0xC5];
+        bytes.extend_from_slice(&[0x20; 15]);
+        let p = build_mqtt_payload(&cfg_class("code", 16), &bytes);
+        assert_eq!(p.get("converted").unwrap(), "Heater communication error");
+        assert_eq!(p.get("code").unwrap(), "0xC5");
+        let mut unknown = vec![0x80];
+        unknown.extend_from_slice(b"Sensor DEFR    ");
+        let p = build_mqtt_payload(&cfg_class("code", 16), &unknown);
+        assert_eq!(p.get("converted").unwrap(), "0x80: Sensor DEFR");
+        let mut none = vec![0x00];
+        none.extend_from_slice(&[0x20; 15]);
+        let p = build_mqtt_payload(&cfg_class("code", 16), &none);
+        assert_eq!(p.get("converted").unwrap(), "None");
+    }
+
+    #[test]
+    fn test_air_path_bits() {
+        let cases = [
+            (0x0d, "Heat recovery", false),
+            (0x25, "Bypass", true),
+            (0x2d, "Bypass moving", true),
+            (0x01, "Unknown", false),
+        ];
+        for (raw, path, bypass) in cases {
+            let p = build_mqtt_payload(&cfg_class("air_path", 1), &[raw]);
+            assert_eq!(p.get("converted").unwrap(), path, "raw 0x{raw:02x}");
+            assert_eq!(p.get("bypass_open").unwrap(), &Value::Bool(bypass));
+        }
+    }
 
     #[test]
     fn test_time_program_clock_times_and_summary() {
@@ -781,8 +881,7 @@ mod tests {
         data.extend_from_slice(b"Touch TFT 1    ");
         let payload = build_mqtt_payload(&Some(cfg), &data);
         let converted = payload.get("converted").unwrap().as_str().unwrap();
-        assert!(converted.contains("0xC7"));
-        assert!(converted.contains("Touch TFT 1"));
+        assert_eq!(converted, "Defroster communication error: Touch TFT 1");
         assert_eq!(payload.get("code").unwrap(), "0xC7");
     }
 

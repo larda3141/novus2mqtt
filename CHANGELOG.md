@@ -55,7 +55,26 @@ and this project uses Calendar Versioning (`YYYY.M.D`).
   register is now kept as its own block up to the next plausible known block,
   and the alert logs its raw bytes.
 
+- **Register meanings from novus300_Rs485** (BenPru, see [CREDITS.md](CREDITS.md)):
+  - Duration counters (`0x26`, `0x3d`–`0x3f`, `0x85`) store the day count as
+    16 bits. Total operating time jumps up by 256 days on this unit; it was
+    lower than the fan operating time before.
+  - `0x1a` is the air path (heat recovery, bypass, bypass moving) with
+    `bypass_open` / `heat_recovery` attributes, not "slave health". New
+    unique_id `sys_air_path`, topic `bus/system/air_path`, now in HA.
+  - `0x1d` is the run state (stopped, running, starting), not "PTC defroster
+    health". New unique_id `sys_run_state`, topic `bus/system/run_state`, now
+    in HA.
+  - Message codes have names ("Heater communication error" instead of
+    `0xC5`); the unit's own text stays after the name.
+  - `0x1b` options include the summer-ventilation bit `0x80`; `0x1e`, `0x21`
+    and `0x24` show "Not installed"; mode `0` is "Standby" and "Abwesend" is
+    "Away".
+  - `0x47` is the minimum supply air temperature (0–15 °C). `0x48`, `0x5c`
+    and `0x61` are confirmed hystereses. Writable parameters use the panel's
+    value ranges.
 ### Added
+- [CREDITS.md](CREDITS.md): findings taken over from other projects.
 - `scripts/rev_eng/analyze_dump.py`: summarises `BUS_DUMP_FILE` captures
   (unknown and TBC registers, registers never seen, value changes).
 - `json_attr_tpl` in a register's `home_assistant.config` adds attributes to
