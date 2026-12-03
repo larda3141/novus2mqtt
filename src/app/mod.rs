@@ -43,6 +43,7 @@ pub struct AppConfig {
     pub hass_discovery_mode: String,
     pub auto_sync_time: bool,
     pub req_mem_on_startup: bool,
+    pub mem_dump_daily_at: String,
     pub highlight_unknown_regs: bool,
     pub activity_log: bool,
     pub throttle_max_interval: u64,
@@ -52,6 +53,30 @@ pub struct AppConfig {
     pub bus_dump_file: Option<String>,
     pub max_memory_mb: f64,
 }
+
+/// A register write waiting for the unit to report the written value
+/// (pattern from novus300_Rs485: confirm writes by bus feedback).
+#[derive(Debug, Clone)]
+pub(crate) struct PendingConfirm {
+    pub(crate) address: String,
+    pub(crate) expected: Vec<u8>,
+    pub(crate) deadline: Instant,
+}
+
+/// How long a write stays pending. Settings are not re-broadcast after a
+/// write, only in memory dumps, so the check waits for the next sighting.
+pub(crate) const WRITE_CONFIRM_TIMEOUT: Duration = Duration::from_secs(24 * 3600);
+/// Delay before the startup memory dump.
+const DUMP_STARTUP_DELAY: Duration = Duration::from_secs(15);
+/// How long to wait for the unit to answer a dump request.
+const DUMP_ANSWER_TIMEOUT: Duration = Duration::from_secs(10);
+/// Pause between unanswered dump requests, and how many to send.
+const DUMP_RETRY_DELAY: Duration = Duration::from_secs(30);
+const DUMP_MAX_ATTEMPTS: u32 = 3;
+/// Clock drift that triggers a sync.
+const CLOCK_DRIFT_LIMIT_SECS: i64 = 30;
+/// Minimum time between two clock syncs.
+const CLOCK_SYNC_MIN_INTERVAL: Duration = Duration::from_secs(3600);
 
 /// Main application orchestrator.
 pub struct NovusConnector {
@@ -77,7 +102,26 @@ pub struct NovusConnector {
     pub(super) last_summary_ts: Instant,
     pub(super) last_memory_check_ts: Instant,
     pub(super) last_diagnostics_ts: Instant,
-    pub(super) last_time_sync_ts: Instant,
+    /// Last clock sync written to the unit (None = never this session).
+    pub(super) last_time_sync_ts: Option<Instant>,
+    /// Unit clock minus local time in seconds, from the 0x02 broadcasts.
+    pub(super) unit_clock_drift_secs: Option<i64>,
+    /// Local UTC offset in seconds (from `date +%z`, follows DST) and when it was read.
+    pub(super) utc_offset: Option<(i64, Instant)>,
+    /// Register writes waiting for the unit to report the written value.
+    pub(super) pending_confirms: Vec<PendingConfirm>,
+    /// Memory-dump scheduler (see `memory_dump_if_due`).
+    pub(super) dump_next_at: Option<Instant>,
+    pub(super) dump_requested_at: Option<Instant>,
+    pub(super) dump_attempts: u32,
+    pub(super) last_dump_seen: Option<Instant>,
+    pub(super) last_daily_dump_day: Option<i64>,
+    /// Trigger of the next scheduled dump (bridge_start, periodic); retries keep it.
+    pub(super) dump_next_reason: &'static str,
+    /// A dump request in flight from any path, with its reason, so the answer can be attributed.
+    pub(super) dump_pending_reason: Option<(&'static str, Instant)>,
+    /// Last memory dump seen on the bus: when, and its trigger.
+    pub(super) last_dump: Option<(std::time::SystemTime, &'static str)>,
     /// Ping interval for the systemd watchdog (None when not run with WatchdogSec=).
     watchdog_interval: Option<Duration>,
     last_watchdog_ts: Instant,
@@ -170,7 +214,18 @@ impl NovusConnector {
             last_summary_ts: Instant::now(),
             last_memory_check_ts: Instant::now(),
             last_diagnostics_ts: Instant::now(),
-            last_time_sync_ts: Instant::now(),
+            last_time_sync_ts: None,
+            unit_clock_drift_secs: None,
+            utc_offset: None,
+            pending_confirms: Vec::new(),
+            dump_next_at: None,
+            dump_requested_at: None,
+            dump_attempts: 0,
+            last_dump_seen: None,
+            last_daily_dump_day: None,
+            dump_next_reason: "bridge_start",
+            dump_pending_reason: None,
+            last_dump: None,
             watchdog_interval: None,
             last_watchdog_ts: Instant::now(),
             last_bus_message_ts: Instant::now(),
@@ -309,7 +364,12 @@ impl NovusConnector {
 
         // Send initial discovery command (opt-in via REQ_MEM_ON_STARTUP)
         if self.config.req_mem_on_startup {
-            self.send_discovery_command().await;
+            // Give the bus and MQTT a moment, then dump; retried until the unit answers.
+            self.dump_next_at = Some(Instant::now() + DUMP_STARTUP_DELAY);
+            info!(
+                delay_secs = DUMP_STARTUP_DELAY.as_secs(),
+                "Application: startup 0x83 memory-dump scheduled"
+            );
         } else {
             info!("Application: skipping startup 0x83 memory-dump (REQ_MEM_ON_STARTUP=false)");
         }
@@ -408,6 +468,8 @@ impl NovusConnector {
             self.log_message_summary_if_due();
             self.publish_diagnostics_if_due().await;
             self.sync_time_if_due().await;
+            self.check_write_confirmations();
+            self.memory_dump_if_due().await;
             self.check_memory_guard();
             self.watchdog_ping_if_due();
 
@@ -450,6 +512,12 @@ impl NovusConnector {
         }
 
         let cmd = message[2];
+
+        // The master answers a dump request with 0x83 from source 0x00 (and
+        // sends the whole dump twice); it also dumps by itself, e.g. after power-up.
+        if cmd == 0x83 && message[1] == 0x00 {
+            self.note_dump_seen();
+        }
 
         // Handle write-after-read operations
         if !self.bus_write_stack.is_empty() && BUS_WRITE_AFTER_COMMANDS.contains(&cmd) {
@@ -525,6 +593,11 @@ impl NovusConnector {
             if value_bytes.is_empty() {
                 continue;
             }
+
+            if register_address == "0x02" && value_bytes.len() == 3 {
+                self.observe_unit_clock(value_bytes);
+            }
+            self.confirm_write_if_pending(&register_address, value_bytes);
 
             // Build payload config from register info
             let payload_cfg = extract_payload_config(&register_info);
@@ -774,10 +847,12 @@ impl NovusConnector {
                 .and_then(|v| v.get("name"))
                 .and_then(|v| v.as_str())
                 .unwrap_or("");
-            eprintln!(
-                "{cyan_on}⚠ TBC register {reg_addr} ({name})  — marked UNCONFIRMED. Press 'm' + note what triggered it!{off}"
-            );
-            tracing::warn!(addr = %reg_addr, status = "tbc", name = %name, "unconfirmed register on bus");
+            if tty {
+                eprintln!(
+                    "{cyan_on}⚠ TBC register {reg_addr} ({name})  — marked UNCONFIRMED. Press 'm' + note what triggered it!{off}"
+                );
+            }
+            tracing::debug!(addr = %reg_addr, status = "tbc", name = %name, "unconfirmed register on bus");
             self.reg_highlighter_seen.insert(reg_addr.to_string());
         }
     }
@@ -1027,18 +1102,244 @@ impl NovusConnector {
         }
     }
 
+    /// Memory-dump scheduler. Settings only reach the bus in 0x83 dumps, so
+    /// after a restart (MQTT_CLEAR_ON_START wipes retained values) they stay
+    /// unknown until one happens. A request counts as answered only when the
+    /// master's 0x83 reply is seen; unanswered requests are retried. Any dump
+    /// (MQTT-triggered, unit restart) also counts. MEM_DUMP_DAILY_AT adds one
+    /// dump per day at a fixed local time.
+    async fn memory_dump_if_due(&mut self) {
+        let now = Instant::now();
+
+        if let Some(requested) = self.dump_requested_at {
+            if self.last_dump_seen.is_some_and(|seen| seen >= requested) {
+                info!(
+                    attempt = self.dump_attempts,
+                    "Application: memory dump answered by the unit"
+                );
+                self.dump_requested_at = None;
+                self.dump_attempts = 0;
+            } else if requested.elapsed() > DUMP_ANSWER_TIMEOUT {
+                self.dump_requested_at = None;
+                if self.dump_attempts < DUMP_MAX_ATTEMPTS {
+                    warn!(
+                        attempt = self.dump_attempts,
+                        "Application: memory dump not answered, retrying"
+                    );
+                    self.dump_next_at = Some(now + DUMP_RETRY_DELAY);
+                } else {
+                    warn!(
+                        attempts = self.dump_attempts,
+                        "Application: memory dump not answered, giving up"
+                    );
+                    self.dump_attempts = 0;
+                }
+            }
+            return;
+        }
+
+        if self.daily_dump_due() {
+            self.dump_next_at = Some(now);
+            self.dump_next_reason = "periodic";
+        }
+
+        if self.dump_next_at.is_some_and(|at| now >= at) {
+            self.dump_next_at = None;
+            self.dump_attempts += 1;
+            self.dump_requested_at = Some(now);
+            self.dump_pending_reason = Some((self.dump_next_reason, now));
+            info!(
+                attempt = self.dump_attempts,
+                reason = self.dump_next_reason,
+                "Application: requesting 0x83 memory dump"
+            );
+            self.send_discovery_command().await;
+        }
+    }
+
+    /// Record a dump answer: once per dump (the master sends it twice), with
+    /// the trigger of the request in flight (user, bridge_start, periodic),
+    /// or "unit" when nobody asked (the unit dumps by itself after power-up).
+    fn note_dump_seen(&mut self) {
+        let now = Instant::now();
+        if self
+            .last_dump_seen
+            .is_some_and(|seen| now.duration_since(seen) < Duration::from_secs(5))
+        {
+            return;
+        }
+        self.last_dump_seen = Some(now);
+        let source = match self.dump_pending_reason.take() {
+            Some((reason, at)) if now.duration_since(at) <= DUMP_ANSWER_TIMEOUT => reason,
+            _ => "unit",
+        };
+        self.last_dump = Some((std::time::SystemTime::now(), source));
+        info!(trigger = source, "Application: memory dump received");
+        // Publish the new dump info with the next loop instead of up to 30 s later.
+        if let Some(earlier) = now.checked_sub(Duration::from_secs(30)) {
+            self.last_diagnostics_ts = earlier;
+        }
+    }
+
+    /// True once per local day when MEM_DUMP_DAILY_AT has passed.
+    fn daily_dump_due(&mut self) -> bool {
+        let Some(target) = parse_hh_mm(&self.config.mem_dump_daily_at) else {
+            return false;
+        };
+        let Some((offset, _)) = self.utc_offset else {
+            return false;
+        };
+        let utc = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        let local = utc + offset;
+        let (day, minute_of_day) = (local.div_euclid(86_400), local.rem_euclid(86_400) / 60);
+        if self.last_daily_dump_day.is_none() {
+            // First run: do not fire for a time that already passed today.
+            self.last_daily_dump_day = Some(if minute_of_day >= target {
+                day
+            } else {
+                day - 1
+            });
+            return false;
+        }
+        if minute_of_day >= target && self.last_daily_dump_day != Some(day) {
+            self.last_daily_dump_day = Some(day);
+            return true;
+        }
+        false
+    }
+
+    /// Keep the unit clock on local time. The unit has no DST rule, so it
+    /// drifts by an hour at every change; it is written only when the clock
+    /// it broadcasts (0x02) is more than CLOCK_DRIFT_LIMIT_SECS off, at most
+    /// once per CLOCK_SYNC_MIN_INTERVAL. Gated by AUTO_SYNC_TIME.
     async fn sync_time_if_due(&mut self) {
+        let stale = self
+            .utc_offset
+            .map(|(_, at)| at.elapsed() > Duration::from_secs(600))
+            .unwrap_or(true);
+        if stale {
+            self.refresh_utc_offset().await;
+        }
         if !self.config.auto_sync_time {
             return;
         }
-
-        let now = Instant::now();
-        if now.duration_since(self.last_time_sync_ts) < Duration::from_secs(3600) {
+        let Some(drift) = self.unit_clock_drift_secs else {
+            return;
+        };
+        if drift.abs() <= CLOCK_DRIFT_LIMIT_SECS {
             return;
         }
-        self.last_time_sync_ts = now;
-
+        if let Some(last) = self.last_time_sync_ts {
+            if last.elapsed() < CLOCK_SYNC_MIN_INTERVAL {
+                return;
+            }
+        }
+        self.last_time_sync_ts = Some(Instant::now());
+        info!(
+            drift_secs = drift,
+            "Time sync: unit clock is off, writing local time"
+        );
+        self.unit_clock_drift_secs = None;
         self.publish_time_sync().await;
+    }
+
+    async fn refresh_utc_offset(&mut self) {
+        let output =
+            tokio::task::spawn_blocking(|| std::process::Command::new("date").arg("+%z").output())
+                .await;
+        let text = match output {
+            Ok(Ok(ref o)) if o.status.success() => {
+                String::from_utf8_lossy(&o.stdout).trim().to_string()
+            }
+            _ => {
+                warn!("Time sync: failed to read the UTC offset");
+                return;
+            }
+        };
+        match parse_utc_offset(&text) {
+            Some(secs) => self.utc_offset = Some((secs, Instant::now())),
+            None => warn!(offset = %text, "Time sync: unexpected UTC offset"),
+        }
+    }
+
+    /// Record how far the unit clock (0x02: second, minute, hour) is off local time.
+    fn observe_unit_clock(&mut self, value_bytes: &[u8]) {
+        let Some((offset, _)) = self.utc_offset else {
+            return;
+        };
+        let (sec, min, hour) = (
+            value_bytes[0] as i64,
+            value_bytes[1] as i64,
+            value_bytes[2] as i64,
+        );
+        if sec > 59 || min > 59 || hour > 23 {
+            return;
+        }
+        let utc = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_secs() as i64;
+        let local_sod = (utc + offset).rem_euclid(86_400);
+        let unit_sod = hour * 3600 + min * 60 + sec;
+        self.unit_clock_drift_secs = Some(clock_drift(unit_sod, local_sod));
+    }
+
+    /// Remember a register write so the next value seen on the bus can confirm it.
+    pub(super) fn expect_write_confirmation(&mut self, address: &str, expected: Vec<u8>) {
+        self.pending_confirms.retain(|p| p.address != address);
+        self.pending_confirms.push(PendingConfirm {
+            address: address.to_string(),
+            expected,
+            deadline: Instant::now() + WRITE_CONFIRM_TIMEOUT,
+        });
+    }
+
+    /// Check a pending write against the next value the unit reports for that
+    /// register: equal = confirmed, different = the write did not stick.
+    fn confirm_write_if_pending(&mut self, address: &str, value_bytes: &[u8]) {
+        let Some(pos) = self
+            .pending_confirms
+            .iter()
+            .position(|p| p.address == address)
+        else {
+            return;
+        };
+        let pending = self.pending_confirms.remove(pos);
+        let hex = |b: &[u8]| {
+            b.iter()
+                .map(|x| format!("{x:02x}"))
+                .collect::<Vec<_>>()
+                .join(" ")
+        };
+        if pending.expected == value_bytes {
+            info!(address, "Application: write confirmed by the unit");
+        } else {
+            warn!(
+                address,
+                written = %hex(&pending.expected),
+                reported = %hex(value_bytes),
+                "Application: write did not stick, the unit reports a different value"
+            );
+        }
+    }
+
+    fn check_write_confirmations(&mut self) {
+        let now = Instant::now();
+        self.pending_confirms.retain(|p| {
+            if now < p.deadline {
+                return true;
+            }
+            tracing::debug!(address = %p.address, "Application: write never reported back, dropping check");
+            false
+        });
+        // Bound the list; a newer write on the same address replaces its entry.
+        if self.pending_confirms.len() > 64 {
+            let excess = self.pending_confirms.len() - 64;
+            self.pending_confirms.drain(..excess);
+        }
     }
 
     /// Publish current system time and date to MQTT command topics.
@@ -1235,5 +1536,74 @@ mod split_tests {
             blocks,
             vec![vec![0x44, 0x00, 0x01], vec![0xa0, 0x00, 0x02, 0x03]]
         );
+    }
+}
+
+/// Parse `date +%z` output (`+0100`, `-0530`) into seconds.
+pub(crate) fn parse_utc_offset(text: &str) -> Option<i64> {
+    let t = text.trim();
+    if t.len() != 5 {
+        return None;
+    }
+    let sign = match &t[..1] {
+        "+" => 1,
+        "-" => -1,
+        _ => return None,
+    };
+    let hours: i64 = t[1..3].parse().ok()?;
+    let minutes: i64 = t[3..5].parse().ok()?;
+    Some(sign * (hours * 3600 + minutes * 60))
+}
+
+/// Unit minus local seconds-of-day, wrapped to -12 h..+12 h so midnight does not count as a day off.
+pub(crate) fn clock_drift(unit_sod: i64, local_sod: i64) -> i64 {
+    let d = (unit_sod - local_sod).rem_euclid(86_400);
+    if d > 43_200 {
+        d - 86_400
+    } else {
+        d
+    }
+}
+
+#[cfg(test)]
+mod clock_tests {
+    use super::{clock_drift, parse_utc_offset};
+
+    #[test]
+    fn utc_offsets() {
+        assert_eq!(parse_utc_offset("+0100"), Some(3600));
+        assert_eq!(parse_utc_offset("+0200\n"), Some(7200));
+        assert_eq!(parse_utc_offset("-0530"), Some(-19800));
+        assert_eq!(parse_utc_offset("CET"), None);
+    }
+
+    #[test]
+    fn drift_wraps_around_midnight() {
+        // unit one hour ahead (DST not applied)
+        assert_eq!(clock_drift(21 * 3600 + 20 * 60, 20 * 3600 + 20 * 60), 3600);
+        // unit 00:00:10, local 23:59:50 -> 20 s ahead, not a day behind
+        assert_eq!(clock_drift(10, 86_390), 20);
+        assert_eq!(clock_drift(86_390, 10), -20);
+    }
+}
+
+/// Parse `HH:MM` into minutes after midnight; None for empty or invalid input.
+pub(crate) fn parse_hh_mm(text: &str) -> Option<i64> {
+    let (h, m) = text.trim().split_once(':')?;
+    let (h, m): (i64, i64) = (h.parse().ok()?, m.parse().ok()?);
+    ((0..24).contains(&h) && (0..60).contains(&m)).then_some(h * 60 + m)
+}
+
+#[cfg(test)]
+mod dump_schedule_tests {
+    use super::parse_hh_mm;
+
+    #[test]
+    fn hh_mm() {
+        assert_eq!(parse_hh_mm("03:30"), Some(210));
+        assert_eq!(parse_hh_mm(" 0:05 "), Some(5));
+        assert_eq!(parse_hh_mm(""), None);
+        assert_eq!(parse_hh_mm("24:00"), None);
+        assert_eq!(parse_hh_mm("3h"), None);
     }
 }

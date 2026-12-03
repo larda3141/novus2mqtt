@@ -86,6 +86,8 @@ impl NovusConnector {
             "cpu_percent": (snapshot.cpu_percent * 10.0).round() / 10.0,
             "cpu_temp": cpu_temp,
             "ip_address": ip_address,
+            "last_dump": self.last_dump.map(|(at, _)| humantime::format_rfc3339_seconds(at).to_string()),
+            "last_dump_trigger": self.last_dump.map(|(_, trigger)| trigger),
         });
 
         if let Some(ref mqtt) = self.mqtt_client {
@@ -245,6 +247,25 @@ impl NovusConnector {
                 None,
                 None,
             ),
+            (
+                "last_dump",
+                "Last Memory Dump",
+                // "None" renders the state unknown until the first dump of this session
+                "{{ value_json.last_dump or None }}",
+                "mdi:database-refresh",
+                Some("timestamp"),
+                None,
+                None,
+            ),
+            (
+                "last_dump_trigger",
+                "Last Memory Dump Trigger",
+                "{{ value_json.last_dump_trigger or None }}",
+                "mdi:database-arrow-down",
+                None,
+                None,
+                None,
+            ),
         ];
 
         for (suffix, name, val_tpl, icon, dev_cla, stat_cla, unit) in &entities {
@@ -276,8 +297,25 @@ impl NovusConnector {
                 .await;
         }
 
+        // Button: request a memory dump (user trigger). The panel flickers ~1 s.
+        let button = json!({
+            "name": "Request Memory Dump",
+            "unique_id": "novus2mqtt_request_dump",
+            "cmd_t": format!("{}/bus/system/dump/set", self.topic_prefix),
+            "payload_press": "1",
+            "icon": "mdi:database-refresh",
+            "entity_category": "diagnostic",
+            "dev": device_info,
+        });
+        let topic = format!("{hass}/button/{node}/novus2mqtt_request_dump/config");
+        mqtt.publish(&topic, &button.to_string(), QoS::AtMostOnce, true, false)
+            .await;
+        // Retired entity: clear its retained discovery config
+        let old = format!("{hass}/sensor/{node}/novus2mqtt_last_dump_source/config");
+        mqtt.publish(&old, "", QoS::AtMostOnce, true, false).await;
+
         info!(
-            count = entities.len(),
+            count = entities.len() + 1,
             "Application: published bridge diagnostic discovery"
         );
     }

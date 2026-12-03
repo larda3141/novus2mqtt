@@ -118,6 +118,11 @@ struct Cli {
     #[arg(long, env = "REQ_MEM_ON_STARTUP")]
     req_mem_on_startup: bool,
 
+    /// Daily memory dump at this local time (HH:MM), so settings that the unit
+    /// only sends in dumps stay fresh. Empty = off.
+    #[arg(long, default_value = "", env = "MEM_DUMP_DAILY_AT")]
+    mem_dump_daily_at: String,
+
     /// Highlight UNKNOWN registers (not in registers.yaml) in magenta and TBC
     /// registers (marked with `tbc: true`) in cyan on the console, once per
     /// session. Useful during reverse-engineering.
@@ -296,6 +301,7 @@ async fn run_bridge(cli: Cli) {
         hass_discovery_mode: cli.hass_discovery_mode.clone(),
         auto_sync_time: cli.auto_sync_time,
         req_mem_on_startup: cli.req_mem_on_startup,
+        mem_dump_daily_at: cli.mem_dump_daily_at.clone(),
         highlight_unknown_regs: cli.highlight_unknown_regs,
         activity_log: cli.activity_log,
         throttle_max_interval: cli.throttle_max_interval,

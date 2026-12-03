@@ -93,8 +93,9 @@ All environment variables can be set in a `.env` file (loaded automatically) or 
 | `HASS_DISCOVERY_PREFIX` | HA discovery topic prefix | `homeassistant` |
 | `HASS_DEVICE_DISCOVERY` | Publish device-level discovery | `false` |
 | `HASS_DISCOVERY_MODE` | `startup` or `lazy` | `startup` |
-| `AUTO_SYNC_TIME` | Write system time to VMC every hour (⚠ see note below) | `false` |
-| `REQ_MEM_ON_STARTUP` | Request one 0x83 memory-dump at startup so HA fills faster. Off = passive (TFT not disturbed, values arrive within ~30 s anyway) | `false` |
+| `AUTO_SYNC_TIME` | Keep the VMC clock on local time: write date/time when the clock the unit broadcasts is more than 30 s off, at most once per hour (covers the DST change, which the unit does not apply) | `false` |
+| `REQ_MEM_ON_STARTUP` | Request a 0x83 memory dump 15 s after startup, retried up to 3 times until the unit answers. Settings only reach the bus in dumps, so without it they stay unknown after a restart. The TFT flickers for about a second | `false` |
+| `MEM_DUMP_DAILY_AT` | Local time (`HH:MM`) for one memory dump per day, so settings changed on the panel stay current. Empty = off | (empty) |
 | `HIGHLIGHT_UNKNOWN_REGS` | Magenta/cyan alerts for unknown and TBC registers (see [reverse engineering](#reverse-engineering)) | `true` |
 | `ACTIVITY_LOG` | Per-register live logging (`RECV`/`SEND` lines, see [Output formats](#output-formats)) | `false` |
 | `THROTTLE_MAX_INTERVAL` | Global heartbeat in seconds (see [MQTT publish throttling](#mqtt-publish-throttling)) | `0` |
@@ -103,12 +104,12 @@ All environment variables can be set in a `.env` file (loaded automatically) or 
 | `BUS_DUMP_FILE` | File path to record raw bus traffic | None |
 | `MAX_MEMORY_MB` | Memory guard threshold (0 = off) | `0` |
 
-> **`AUTO_SYNC_TIME` caveat:** enabling this makes the connector write date/time
-> registers every hour at HH:49. The VMC responds with `0x88` frames (observed
-> for ~20 s during the first few hourly syncs after startup — see
-> [BACKGROUND.md](BACKGROUND.md) "Observed: 0x88 fires only on our hourly time-sync").
-> Leave it `false` unless you specifically need RTC sync and can tolerate the
-> bus disturbance at HH:49.
+> **`AUTO_SYNC_TIME`:** the connector compares the clock the unit broadcasts
+> (register `0x02`) with local time and writes date and time only when they
+> differ by more than 30 s, at most once per hour. Earlier versions wrote every
+> hour; the VMC then answered with `0x88` frames for about 20 s (see
+> [BACKGROUND.md](BACKGROUND.md)). With the drift check this happens only after
+> a real correction, e.g. twice a year at the DST change.
 
 ### Device Configuration
 
@@ -578,6 +579,21 @@ counters and the 1-byte health writes (`0x08`, `0x0e`, `0x1a`, `0x1d`). Settings
 only appear in memory dumps (`REQ_MEM_ON_STARTUP`, `bus/system/dump/set`) or
 when the panel changes them. A capture grows by roughly 250–300 MB per day, so
 leave `BUS_DUMP_FILE` unset outside reverse-engineering sessions.
+
+### Memory dumps and writes
+
+- **Dump status in Home Assistant:** the bridge device has *Last Memory Dump*
+  (timestamp), *Last Memory Dump Trigger* (`user`, `bridge_start`, `periodic`,
+  or `unit` when the VMC dumped by itself, e.g. after power-up) and a *Request
+  Memory Dump* button. The same fields are in the `diagnostics` topic
+  (`last_dump`, `last_dump_trigger`).
+- **Write confirmation:** after a register write the bridge compares the next
+  value the unit reports for that register: equal logs "write confirmed", a
+  different value logs a warning. Settings are only re-broadcast in memory
+  dumps, so the check waits up to 24 h for the next sighting.
+- **`write_hex`:** a payload option mapping a stored value to the frame the
+  panel sends, e.g. `0x07` (on) stores `01` but is switched on with
+  `01 90 00 00`.
 
 ## Credits
 

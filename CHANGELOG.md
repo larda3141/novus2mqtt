@@ -73,7 +73,26 @@ and this project uses Calendar Versioning (`YYYY.M.D`).
   - `0x47` is the minimum supply air temperature (0–15 °C). `0x48`, `0x5c`
     and `0x61` are confirmed hystereses. Writable parameters use the panel's
     value ranges.
+- **Clock sync only when needed:** `AUTO_SYNC_TIME` now compares the clock
+  the unit broadcasts with local time and writes only when they differ by more
+  than 30 s (at most hourly), instead of writing every hour. This also applies
+  the DST change, which the unit does not do itself.
+- **"None" labels showed as unknown in Home Assistant** (HA reads the text
+  `None` as no value): message code `0x00` is now "No message", and the
+  `0x7f` / `0x80` option `00` is "Not installed".
+- TBC register alerts no longer log a warning on every memory dump; they stay
+  on the console and log at debug level.
 ### Added
+- **Memory-dump scheduler:** `REQ_MEM_ON_STARTUP` dumps 15 s after start and
+  retries up to 3 times until the unit answers (the first request after a
+  restart is often ignored). `MEM_DUMP_DAILY_AT` adds a daily dump.
+- **Dump status in Home Assistant:** *Last Memory Dump*, *Last Memory Dump
+  Trigger* (user, bridge_start, periodic, unit) and a *Request Memory Dump*
+  button on the bridge device; `last_dump` / `last_dump_trigger` in
+  `diagnostics`.
+- **Write confirmation:** the next value the unit reports for a written
+  register confirms the write or logs a warning.
+- **`write_hex`** payload option; `0x07` on sends `01 90 00 00`.
 - [CREDITS.md](CREDITS.md): findings taken over from other projects.
 - `scripts/rev_eng/analyze_dump.py`: summarises `BUS_DUMP_FILE` captures
   (unknown and TBC registers, registers never seen, value changes).

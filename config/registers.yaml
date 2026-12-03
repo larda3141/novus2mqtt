@@ -1332,6 +1332,8 @@ controls:
     options:
       '00': Standby
       '01': Running
+    write_hex:
+      '01': '01 90 00 00'
     class: enum
   topic: bus/system/state
   name: System State
@@ -1345,7 +1347,7 @@ controls:
       - Running
       icon: mdi:power
       expire_after: 300
-  description: 'System state: 0 standby, 1 running. novus300_Rs485 switches the unit on with 07 00 01 90 00 00 and off with 07 00 00; the unit accepts on only about 30 s after off. This select writes a single byte, untested.'
+  description: 'System state: 0 standby, 1 running. Switching on sends the panel frame 01 90 00 00 (write_hex), off sends 00; the unit accepts on only about 30 s after off (novus300_Rs485 by BenPru). Not tested on this unit.'
 - address: '0x18'
   payload:
     length: 1
@@ -3041,7 +3043,7 @@ controls:
     length: 1
     type: byte
     options:
-      '00': None
+      '00': Not installed
       '01': Electro Defroster
       '02': PTC Defroster
       '03': Brine Defroster
@@ -3054,7 +3056,7 @@ controls:
     type: select
     config:
       options:
-      - None
+      - Not installed
       - Electro Defroster
       - PTC Defroster
       - Brine Defroster
@@ -3065,7 +3067,7 @@ controls:
     length: 1
     type: byte
     options:
-      '00': None
+      '00': Not installed
       '01': Electric Heater Battery
       '03': Hot Water Heater Battery
     class: enum
@@ -3077,7 +3079,7 @@ controls:
     type: select
     config:
       options:
-      - None
+      - Not installed
       - Electric Heater Battery
       - Hot Water Heater Battery
       icon: mdi:radiator

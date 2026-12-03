@@ -445,7 +445,7 @@ pub fn encode_command_payload(
 /// Table from novus300_Rs485 (BenPru), taken from the Paul manual.
 fn message_code_name(code: u8) -> Option<&'static str> {
     Some(match code {
-        0x00 => "None",
+        0x00 => "No message",
         0x41 => "Filter change",
         0x81 => "Sensor 1 error",
         0x82 => "Sensor 2 error",
@@ -636,7 +636,7 @@ mod tests {
         let mut none = vec![0x00];
         none.extend_from_slice(&[0x20; 15]);
         let p = build_mqtt_payload(&cfg_class("code", 16), &none);
-        assert_eq!(p.get("converted").unwrap(), "None");
+        assert_eq!(p.get("converted").unwrap(), "No message");
     }
 
     #[test]

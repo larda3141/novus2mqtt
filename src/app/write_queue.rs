@@ -109,6 +109,7 @@ impl NovusConnector {
             info!("Application: memory dump requested via MQTT, queued for next bus gap");
             let dump_msg = protocol::build_bus_message(&[0x01, 0x01], 0x83, &[]);
             self.bus_write_stack.push_back(WriteItem::Raw(dump_msg));
+            self.dump_pending_reason = Some(("user", std::time::Instant::now()));
             return;
         }
 
@@ -212,6 +213,22 @@ impl NovusConnector {
                     }
                 }
 
+                // Confirm by bus feedback; date/time change by themselves, so
+                // the clock is checked through the drift instead.
+                let payload_type = payload_cfg
+                    .as_ref()
+                    .and_then(|c| c.payload_type.as_deref())
+                    .unwrap_or("");
+                if !matches!(payload_type, "date" | "time") {
+                    self.expect_write_confirmation(&address, value_bytes.clone());
+                }
+
+                // Some registers take a longer frame from the panel than they
+                // store (0x07 on = 01 90 00 00, novus300_Rs485). `write_hex`
+                // in the payload config maps the stored value to that frame.
+                let value_bytes =
+                    write_override(payload_cfg.as_ref(), &value_bytes).unwrap_or(value_bytes);
+
                 let item = WriteItem::Register {
                     address: address.clone(),
                     value_bytes,
@@ -267,5 +284,43 @@ impl NovusConnector {
         }
 
         None
+    }
+}
+
+/// Look up the bytes to send for an encoded value in the payload's `write_hex`
+/// map (`{"01": "01900000"}`); None when there is no override.
+fn write_override(
+    cfg: Option<&crate::config::PayloadConfig>,
+    value_bytes: &[u8],
+) -> Option<Vec<u8>> {
+    let map = cfg?.extra.get("write_hex")?.as_object()?;
+    let key: String = value_bytes.iter().map(|b| format!("{b:02x}")).collect();
+    let raw = map.get(&key)?.as_str()?;
+    let clean: String = raw.chars().filter(|c| !c.is_whitespace()).collect();
+    if !clean.len().is_multiple_of(2) {
+        return None;
+    }
+    (0..clean.len())
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&clean[i..i + 2], 16).ok())
+        .collect()
+}
+
+#[cfg(test)]
+mod write_override_tests {
+    use super::write_override;
+    use crate::config::PayloadConfig;
+
+    #[test]
+    fn maps_stored_value_to_panel_frame() {
+        let cfg: PayloadConfig =
+            serde_yaml_ng::from_str("length: 1\ntype: byte\nwrite_hex:\n  '01': '01 90 00 00'\n")
+                .unwrap();
+        assert_eq!(
+            write_override(Some(&cfg), &[0x01]),
+            Some(vec![0x01, 0x90, 0x00, 0x00])
+        );
+        assert_eq!(write_override(Some(&cfg), &[0x00]), None);
+        assert_eq!(write_override(None, &[0x01]), None);
     }
 }

@@ -24,10 +24,21 @@ integration's 2026.11.21 release):
 | `0x55` | The 0-10 V control signal the unit measures, in 0,1 %; not the real fan speed. |
 | `0x07` | Power frames: on = `07 00 01 90 00 00`, off = `07 00 00`; the unit accepts on only about 30 s after off. |
 
-Not taken over yet, because they need bus writes that novus2mqtt has not
-tested: daily clock synchronisation with a drift check, the power frames,
-summer-ventilation switching via bit `0x80` of `0x1b`, and continuous fan
-control by temporarily overwriting the level 1 / level 3 percentages.
+Also taken over, on the write side:
+
+- **Clock synchronisation with a drift check.** novus2mqtt writes the clock
+  only when the unit's broadcast differs from local time by more than 30 s.
+  On 2026-12-03 this corrected a unit that was 1 h ahead (no DST rule).
+- **Confirming writes by bus feedback.** novus2mqtt checks the next value the
+  unit reports for a written register.
+- **The power-on frame** `07 00 01 90 00 00` for `0x07`, via `write_hex`
+  (not tested on a unit yet, because it switches the ventilation off and on).
+
+Not taken over: summer-ventilation switching via bit `0x80` of `0x1b` (the
+`0x1b` select can write it, but this unit has a bypass and it is untested),
+and continuous fan control by temporarily overwriting the level 1 / level 3
+percentages (not needed where the 0-10 V input is used, and it rewrites stored
+settings).
 
 Only protocol findings were taken over; no code was copied. novus300_Rs485 is
 licensed under GPL-3.0, novus2mqtt under MIT.
