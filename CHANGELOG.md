@@ -26,6 +26,32 @@ and this project uses Calendar Versioning (`YYYY.M.D`).
 - `validate-config` rejects duplicate or non-slug child device ids and children
   without a name or topic prefix.
 
+### Fixed
+- **Duration counters carry seconds, not minutes**: the five `counter`
+  registers (filter remaining run-time, filter run-time, filter warning
+  threshold, total and fan operating hours) were labelled `min` in Home
+  Assistant although the decoder publishes seconds. Their unit is now `s`.
+  Home Assistant raises a statistics repair for the changed unit; the old
+  statistics can be deleted.
+- **State class of countdowns and settings**: discovery forced
+  `total_increasing` on every counter and overrode the yaml. A `stat_cla` in
+  `registers.yaml` now wins. Filter remaining run-time, filter run-time and the
+  warning threshold are `measurement`; operating hours stay `total_increasing`.
+- **Time programs**: the 8-hour blocks printed times from 00:00 instead of the
+  block's clock time (Thursday 08:00-16:00 read `00:45-01:00`, meaning
+  08:45-09:00). A `start_minute` in the payload config fixes the offset. The
+  state is now a short per-level summary (`L1 1 h 15, L2 1 h, L3 2 h 30`), because
+  a busy block listed ~17 switching points, over Home Assistant's
+  255-character limit, and the sensor showed `unknown`. The full schedule and
+  the 32 slot levels move to attributes (`schedule`, `slots`).
+
+### Added
+- `json_attr_tpl` in a register's `home_assistant.config` adds attributes to
+  the entity; `json_attr_t` defaults to the state topic.
+
+### Removed
+- Unused `fd-lock` dependency (flagged by Rust 1.100's unused-dependency lint).
+
 ## [2026.11.4] - 2026-11-04
 
 ### Added

@@ -529,7 +529,7 @@ sensors:
   payload:
     length: 5
     type: counter
-    unit_of_measurement: min
+    unit_of_measurement: s
     class: time
   topic: bus/filter_age/runtime/remaining
   name: Remaining run-time of the filter
@@ -540,8 +540,8 @@ sensors:
     config:
       val_tpl: '{{ value_json.converted | int }}'
       dev_cla: duration
-      stat_cla: total_increasing
-      unit_of_meas: min
+      stat_cla: measurement
+      unit_of_meas: s
       icon: mdi:air-filter
   description: Current remaining run-time of the filter. The filter run-time is decremented daily.
 - address: '0x40'
@@ -1445,7 +1445,7 @@ controls:
   payload:
     length: 5
     type: counter
-    unit_of_measurement: min
+    unit_of_measurement: s
     class: time
   topic: bus/system/operating_hours/total
   name: Total operating hours
@@ -1457,7 +1457,7 @@ controls:
       val_tpl: '{{ value_json.converted | int }}'
       dev_cla: duration
       stat_cla: total_increasing
-      unit_of_meas: min
+      unit_of_meas: s
       icon: mdi:clock-outline
       entity_category: diagnostic
   description: Overall operating hours (time during which the device is connected to the power supply)
@@ -2027,7 +2027,7 @@ controls:
   payload:
     length: 5
     type: counter
-    unit_of_measurement: min
+    unit_of_measurement: s
     class: time
   topic: bus/filter_age/runtime
   name: Filter Run-time
@@ -2038,8 +2038,8 @@ controls:
     config:
       val_tpl: '{{ value_json.converted | int }}'
       dev_cla: duration
-      stat_cla: total_increasing
-      unit_of_meas: min
+      stat_cla: measurement
+      unit_of_meas: s
       icon: mdi:air-filter
       entity_category: config
   description: 'Duration of the filter run-time, whereby a maximum filter run-time of 90 days is recommended.Setting: 30 days..180 days in 10-day-stepsFactory setting: 90 days'
@@ -2047,7 +2047,7 @@ controls:
   payload:
     length: 5
     type: counter
-    unit_of_measurement: min
+    unit_of_measurement: s
     class: time
   topic: bus/filter_age/runtime/warning
   name: Remaining run-time warning threshold
@@ -2058,8 +2058,8 @@ controls:
     config:
       val_tpl: '{{ value_json.converted | int }}'
       dev_cla: duration
-      stat_cla: total_increasing
-      unit_of_meas: min
+      stat_cla: measurement
+      unit_of_meas: s
       icon: mdi:air-filter
       entity_category: config
   description: 'Threshold for remaining run-time of the filter.Factory setting: 10 days'
@@ -2579,6 +2579,7 @@ controls:
     length: 8
     type: byte
     class: bitwise
+    start_minute: 0
   topic: bus/ventilation/automatic/time_program/0_00000800
   name: Time Program Monday 00:00-08:00
   unique_id: vent_auto_time_0_1
@@ -2586,6 +2587,7 @@ controls:
   home_assistant:
     type: sensor
     config:
+      json_attr_tpl: '{{ {"schedule": value_json.formatted, "slots": value_json.slots} | tojson }}'
       icon: mdi:air-filter
       entity_category: config
   description: Time Program Monday 00:00-08:00
@@ -2594,6 +2596,7 @@ controls:
     length: 8
     type: byte
     class: bitwise
+    start_minute: 480
   topic: bus/ventilation/automatic/time_program/0_08001600
   name: Time Program Monday 08:00-16:00
   unique_id: vent_auto_time_0_2
@@ -2601,6 +2604,7 @@ controls:
   home_assistant:
     type: sensor
     config:
+      json_attr_tpl: '{{ {"schedule": value_json.formatted, "slots": value_json.slots} | tojson }}'
       icon: mdi:air-filter
       entity_category: config
   description: Time Program Monday 08:00-16:00
@@ -2609,6 +2613,7 @@ controls:
     length: 8
     type: byte
     class: bitwise
+    start_minute: 960
   topic: bus/ventilation/automatic/time_program/0_16002300
   name: Time Program Monday 16:00-23:00
   unique_id: vent_auto_time_0_3
@@ -2616,6 +2621,7 @@ controls:
   home_assistant:
     type: sensor
     config:
+      json_attr_tpl: '{{ {"schedule": value_json.formatted, "slots": value_json.slots} | tojson }}'
       icon: mdi:air-filter
       entity_category: config
   description: Time Program Monday 16:00-23:00
@@ -2624,6 +2630,7 @@ controls:
     length: 8
     type: byte
     class: bitwise
+    start_minute: 0
   topic: bus/ventilation/automatic/time_program/1_00000800
   name: Time Program Tuesday 00:00-08:00
   unique_id: vent_auto_time_1_1
@@ -2631,6 +2638,7 @@ controls:
   home_assistant:
     type: sensor
     config:
+      json_attr_tpl: '{{ {"schedule": value_json.formatted, "slots": value_json.slots} | tojson }}'
       icon: mdi:air-filter
       entity_category: config
   description: Time Program Tuesday 00:00-08:00
@@ -2639,6 +2647,7 @@ controls:
     length: 8
     type: byte
     class: bitwise
+    start_minute: 480
   topic: bus/ventilation/automatic/time_program/1_08001600
   name: Time Program Tuesday 08:00-16:00
   unique_id: vent_auto_time_1_2
@@ -2646,6 +2655,7 @@ controls:
   home_assistant:
     type: sensor
     config:
+      json_attr_tpl: '{{ {"schedule": value_json.formatted, "slots": value_json.slots} | tojson }}'
       icon: mdi:air-filter
       entity_category: config
   description: Time Program Tuesday 08:00-16:00
@@ -2654,6 +2664,7 @@ controls:
     length: 8
     type: byte
     class: bitwise
+    start_minute: 960
   topic: bus/ventilation/automatic/time_program/1_16002300
   name: Time Program Tuesday 16:00-23:00
   unique_id: vent_auto_time_1_3
@@ -2661,6 +2672,7 @@ controls:
   home_assistant:
     type: sensor
     config:
+      json_attr_tpl: '{{ {"schedule": value_json.formatted, "slots": value_json.slots} | tojson }}'
       icon: mdi:air-filter
       entity_category: config
   description: Time Program Tuesday 16:00-23:00
@@ -2669,6 +2681,7 @@ controls:
     length: 8
     type: byte
     class: bitwise
+    start_minute: 0
   topic: bus/ventilation/automatic/time_program/2_00000800
   name: Time Program Wednesday 00:00-08:00
   unique_id: vent_auto_time_2_1
@@ -2676,6 +2689,7 @@ controls:
   home_assistant:
     type: sensor
     config:
+      json_attr_tpl: '{{ {"schedule": value_json.formatted, "slots": value_json.slots} | tojson }}'
       icon: mdi:air-filter
       entity_category: config
   description: Time Program Wednesday 00:00-08:00
@@ -2684,6 +2698,7 @@ controls:
     length: 8
     type: byte
     class: bitwise
+    start_minute: 480
   topic: bus/ventilation/automatic/time_program/2_08001600
   name: Time Program Wednesday 08:00-16:00
   unique_id: vent_auto_time_2_2
@@ -2691,6 +2706,7 @@ controls:
   home_assistant:
     type: sensor
     config:
+      json_attr_tpl: '{{ {"schedule": value_json.formatted, "slots": value_json.slots} | tojson }}'
       icon: mdi:air-filter
       entity_category: config
   description: Time Program Wednesday 08:00-16:00
@@ -2699,6 +2715,7 @@ controls:
     length: 8
     type: byte
     class: bitwise
+    start_minute: 960
   topic: bus/ventilation/automatic/time_program/2_16002300
   name: Time Program Wednesday 16:00-23:00
   unique_id: vent_auto_time_2_3
@@ -2706,6 +2723,7 @@ controls:
   home_assistant:
     type: sensor
     config:
+      json_attr_tpl: '{{ {"schedule": value_json.formatted, "slots": value_json.slots} | tojson }}'
       icon: mdi:air-filter
       entity_category: config
   description: Time Program Wednesday 16:00-23:00
@@ -2714,6 +2732,7 @@ controls:
     length: 8
     type: byte
     class: bitwise
+    start_minute: 0
   topic: bus/ventilation/automatic/time_program/3_00000800
   name: Time Program Thursday 00:00-08:00
   unique_id: vent_auto_time_3_1
@@ -2721,6 +2740,7 @@ controls:
   home_assistant:
     type: sensor
     config:
+      json_attr_tpl: '{{ {"schedule": value_json.formatted, "slots": value_json.slots} | tojson }}'
       icon: mdi:air-filter
       entity_category: config
   description: Time Program Thursday 00:00-08:00
@@ -2729,6 +2749,7 @@ controls:
     length: 8
     type: byte
     class: bitwise
+    start_minute: 480
   topic: bus/ventilation/automatic/time_program/3_08001600
   name: Time Program Thursday 08:00-16:00
   unique_id: vent_auto_time_3_2
@@ -2736,6 +2757,7 @@ controls:
   home_assistant:
     type: sensor
     config:
+      json_attr_tpl: '{{ {"schedule": value_json.formatted, "slots": value_json.slots} | tojson }}'
       icon: mdi:air-filter
       entity_category: config
   description: Time Program Thursday 08:00-16:00
@@ -2744,6 +2766,7 @@ controls:
     length: 8
     type: byte
     class: bitwise
+    start_minute: 960
   topic: bus/ventilation/automatic/time_program/3_16002300
   name: Time Program Thursday 16:00-23:00
   unique_id: vent_auto_time_3_3
@@ -2751,6 +2774,7 @@ controls:
   home_assistant:
     type: sensor
     config:
+      json_attr_tpl: '{{ {"schedule": value_json.formatted, "slots": value_json.slots} | tojson }}'
       icon: mdi:air-filter
       entity_category: config
   description: Time Program Thursday 16:00-23:00
@@ -2759,6 +2783,7 @@ controls:
     length: 8
     type: byte
     class: bitwise
+    start_minute: 0
   topic: bus/ventilation/automatic/time_program/4_00000800
   name: Time Program Friday 00:00-08:00
   unique_id: vent_auto_time_4_1
@@ -2766,6 +2791,7 @@ controls:
   home_assistant:
     type: sensor
     config:
+      json_attr_tpl: '{{ {"schedule": value_json.formatted, "slots": value_json.slots} | tojson }}'
       icon: mdi:air-filter
       entity_category: config
   description: Time Program Friday 00:00-08:00
@@ -2774,6 +2800,7 @@ controls:
     length: 8
     type: byte
     class: bitwise
+    start_minute: 480
   topic: bus/ventilation/automatic/time_program/4_08001600
   name: Time Program Friday 08:00-16:00
   unique_id: vent_auto_time_4_2
@@ -2781,6 +2808,7 @@ controls:
   home_assistant:
     type: sensor
     config:
+      json_attr_tpl: '{{ {"schedule": value_json.formatted, "slots": value_json.slots} | tojson }}'
       icon: mdi:air-filter
       entity_category: config
   description: Time Program Friday 08:00-16:00
@@ -2789,6 +2817,7 @@ controls:
     length: 8
     type: byte
     class: bitwise
+    start_minute: 960
   topic: bus/ventilation/automatic/time_program/4_16002300
   name: Time Program Friday 16:00-23:00
   unique_id: vent_auto_time_4_3
@@ -2796,6 +2825,7 @@ controls:
   home_assistant:
     type: sensor
     config:
+      json_attr_tpl: '{{ {"schedule": value_json.formatted, "slots": value_json.slots} | tojson }}'
       icon: mdi:air-filter
       entity_category: config
   description: Time Program Friday 16:00-23:00
@@ -2804,6 +2834,7 @@ controls:
     length: 8
     type: byte
     class: bitwise
+    start_minute: 0
   topic: bus/ventilation/automatic/time_program/5_00000800
   name: Time Program Saturday 00:00-08:00
   unique_id: vent_auto_time_5_1
@@ -2811,6 +2842,7 @@ controls:
   home_assistant:
     type: sensor
     config:
+      json_attr_tpl: '{{ {"schedule": value_json.formatted, "slots": value_json.slots} | tojson }}'
       icon: mdi:air-filter
       entity_category: config
   description: Time Program Saturday 00:00-08:00
@@ -2819,6 +2851,7 @@ controls:
     length: 8
     type: byte
     class: bitwise
+    start_minute: 480
   topic: bus/ventilation/automatic/time_program/5_08001600
   name: Time Program Saturday 08:00-16:00
   unique_id: vent_auto_time_5_2
@@ -2826,6 +2859,7 @@ controls:
   home_assistant:
     type: sensor
     config:
+      json_attr_tpl: '{{ {"schedule": value_json.formatted, "slots": value_json.slots} | tojson }}'
       icon: mdi:air-filter
       entity_category: config
   description: Time Program Saturday 08:00-16:00
@@ -2834,6 +2868,7 @@ controls:
     length: 8
     type: byte
     class: bitwise
+    start_minute: 960
   topic: bus/ventilation/automatic/time_program/5_16002300
   name: Time Program Saturday 16:00-23:00
   unique_id: vent_auto_time_5_3
@@ -2841,6 +2876,7 @@ controls:
   home_assistant:
     type: sensor
     config:
+      json_attr_tpl: '{{ {"schedule": value_json.formatted, "slots": value_json.slots} | tojson }}'
       icon: mdi:air-filter
       entity_category: config
   description: Time Program Saturday 16:00-23:00
@@ -2849,6 +2885,7 @@ controls:
     length: 8
     type: byte
     class: bitwise
+    start_minute: 0
   topic: bus/ventilation/automatic/time_program/6_00000800
   name: Time Program Sunday 00:00-08:00
   unique_id: vent_auto_time_6_1
@@ -2856,6 +2893,7 @@ controls:
   home_assistant:
     type: sensor
     config:
+      json_attr_tpl: '{{ {"schedule": value_json.formatted, "slots": value_json.slots} | tojson }}'
       icon: mdi:air-filter
       entity_category: config
   description: Time Program Sunday 00:00-08:00
@@ -2864,6 +2902,7 @@ controls:
     length: 8
     type: byte
     class: bitwise
+    start_minute: 480
   topic: bus/ventilation/automatic/time_program/6_08001600
   name: Time Program Sunday 08:00-16:00
   unique_id: vent_auto_time_6_2
@@ -2871,6 +2910,7 @@ controls:
   home_assistant:
     type: sensor
     config:
+      json_attr_tpl: '{{ {"schedule": value_json.formatted, "slots": value_json.slots} | tojson }}'
       icon: mdi:air-filter
       entity_category: config
   description: Time Program Sunday 08:00-16:00
@@ -2879,6 +2919,7 @@ controls:
     length: 8
     type: byte
     class: bitwise
+    start_minute: 960
   topic: bus/ventilation/automatic/time_program/6_16002300
   name: Time Program Sunday 16:00-23:00
   unique_id: vent_auto_time_6_3
@@ -2886,6 +2927,7 @@ controls:
   home_assistant:
     type: sensor
     config:
+      json_attr_tpl: '{{ {"schedule": value_json.formatted, "slots": value_json.slots} | tojson }}'
       icon: mdi:air-filter
       entity_category: config
   description: Time Program Sunday 16:00-23:00
@@ -3012,7 +3054,7 @@ controls:
   payload:
     length: 5
     type: counter
-    unit_of_measurement: min
+    unit_of_measurement: s
     class: time
   topic: bus/system/operating_hours/fans
   name: Fan operating hours
@@ -3024,7 +3066,7 @@ controls:
       val_tpl: '{{ value_json.converted | int }}'
       dev_cla: duration
       stat_cla: total_increasing
-      unit_of_meas: min
+      unit_of_meas: s
       icon: mdi:clock-outline
       entity_category: diagnostic
   description: Operating hours of the fans (time during which the fans are operating)

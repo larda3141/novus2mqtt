@@ -122,8 +122,21 @@ pub fn generate_discovery(
                 ("payload_off", "payload_off"),
                 ("payload_press", "payload_press"),
                 ("retain", "retain"),
+                ("json_attr_tpl", "json_attr_tpl"),
+                ("json_attributes_template", "json_attr_tpl"),
             ],
         );
+
+        // Attributes come from the state topic unless yaml names another one
+        if enriched.contains_key("json_attr_tpl") {
+            let attr_t = ha_config
+                .get("json_attr_t")
+                .or_else(|| ha_config.get("json_attributes_topic"))
+                .and_then(|v| v.as_str())
+                .map(|t| normalize_state_topic(&replace_base_prefix(t)))
+                .unwrap_or_else(|| stat_t.clone());
+            enriched.insert("json_attr_t".into(), json!(attr_t));
+        }
 
         // Sanitize entity_category
         if let Some(cat) = enriched.get("entity_category").cloned() {
@@ -510,7 +523,12 @@ fn apply_inferred_metadata(
                     .entry("sug_dsp_prc".to_string())
                     .or_insert(json!(1));
             }
-            if pt == "counter" {
+            // Counters default to total_increasing, but a yaml stat_cla wins:
+            // countdowns (filter remaining) and settings stay measurement.
+            if pt == "counter"
+                && !ha_config.contains_key("stat_cla")
+                && !ha_config.contains_key("state_class")
+            {
                 enriched.insert("stat_cla".into(), json!("total_increasing"));
             }
 

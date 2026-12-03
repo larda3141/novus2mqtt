@@ -43,9 +43,6 @@ sysinfo = "0.32"
 # systemd readiness + watchdog (Type=notify, WatchdogSec=)
 sd-notify = "0.5"
 
-# File locking
-fd-lock = "4"
-
 # Hashing (device ID)
 blake2 = "0.10"
 

@@ -82,64 +82,23 @@ pub fn build_mqtt_payload(
                     }
                 }
                 "bitwise" if !value_bytes.is_empty() => {
-                    // Time program: 2 bits per quarter hour, 8 bits per byte (8 bytes = 32 quarter-hours = 8 hours)
-                    // 00=Off, 01=Level1, 10=Level2, 11=Level3
-                    let level_names = ["Off", "L1", "L2", "L3"];
-                    let mut schedule_parts: Vec<String> = Vec::new();
-                    let mut current_level = 255u8;
-                    let mut block_start = 0usize;
-
-                    // Build per-slot array: each slot is a 15-minute quarter with its level (0-3)
-                    let mut slots: Vec<u8> = Vec::new();
-                    for &byte in value_bytes.iter() {
-                        for bit_pair in (0..4).rev() {
-                            let level = (byte >> (bit_pair * 2)) & 0x03;
-                            slots.push(level);
-                        }
-                    }
-
-                    // Build human-readable schedule summary
-                    for (i, &level) in slots.iter().enumerate() {
-                        if level != current_level {
-                            if current_level != 255 && current_level != 0 {
-                                let start_h = block_start / 4;
-                                let start_m = (block_start % 4) * 15;
-                                let end_h = i / 4;
-                                let end_m = (i % 4) * 15;
-                                schedule_parts.push(format!(
-                                    "{:02}:{:02}-{:02}:{:02} {}",
-                                    start_h,
-                                    start_m,
-                                    end_h,
-                                    end_m,
-                                    level_names[current_level as usize]
-                                ));
-                            }
-                            current_level = level;
-                            block_start = i;
-                        }
-                    }
-                    // Close last block
-                    if current_level != 255 && current_level != 0 {
-                        let start_h = block_start / 4;
-                        let start_m = (block_start % 4) * 15;
-                        let end_h = slots.len() / 4;
-                        let end_m = (slots.len() % 4) * 15;
-                        schedule_parts.push(format!(
-                            "{:02}:{:02}-{:02}:{:02} {}",
-                            start_h, start_m, end_h, end_m, level_names[current_level as usize]
-                        ));
-                    }
-
-                    let schedule = if schedule_parts.is_empty() {
-                        "Off".to_string()
-                    } else {
-                        schedule_parts.join(", ")
-                    };
-                    converted = Some(Value::String(schedule.clone()));
+                    // Time program: 2 bits per quarter hour, 4 quarters per byte
+                    // (8 bytes = 32 quarter-hours = one 8-hour block).
+                    // 00=Off, 01=Level1, 10=Level2, 11=Level3.
+                    // `start_minute` (yaml payload) is the clock time the block
+                    // starts at, so 08:00-16:00 blocks print 08:45, not 00:45.
+                    let start_minute = cfg
+                        .extra
+                        .get("start_minute")
+                        .and_then(|v| v.as_u64())
+                        .unwrap_or(0) as usize;
+                    let (schedule, summary, slots) = decode_time_program(value_bytes, start_minute);
+                    // `converted` (the HA state) stays short: HA caps states at
+                    // 255 characters and a busy block lists ~17 switching points.
+                    converted = Some(Value::String(summary));
                     mqtt_payload.insert("formatted".into(), Value::String(schedule));
 
-                    // Add per-slot level array for programmatic access / HA use
+                    // Per-slot level array for programmatic access / HA attributes
                     let slot_levels: Vec<Value> = slots.iter().map(|&l| json!(l)).collect();
                     mqtt_payload.insert("slots".into(), Value::Array(slot_levels));
                 }
@@ -458,6 +417,75 @@ pub fn encode_command_payload(
 }
 
 /// Pad bytes to 4 bytes for integer conversion.
+const TIME_PROGRAM_LEVELS: [&str; 4] = ["Off", "L1", "L2", "L3"];
+
+fn clock(minute: usize) -> String {
+    format!("{:02}:{:02}", minute / 60, minute % 60)
+}
+
+fn duration_short(minutes: usize) -> String {
+    match (minutes / 60, minutes % 60) {
+        (0, m) => format!("{m} min"),
+        (h, 0) => format!("{h} h"),
+        (h, m) => format!("{h} h {m:02}"),
+    }
+}
+
+/// Decode an 8-byte time-program block.
+/// Returns (full schedule with clock times, short per-level summary, slot levels).
+fn decode_time_program(value_bytes: &[u8], start_minute: usize) -> (String, String, Vec<u8>) {
+    let mut slots: Vec<u8> = Vec::new();
+    for &byte in value_bytes {
+        for bit_pair in (0..4).rev() {
+            slots.push((byte >> (bit_pair * 2)) & 0x03);
+        }
+    }
+
+    let mut parts: Vec<String> = Vec::new();
+    let mut i = 0;
+    while i < slots.len() {
+        let level = slots[i];
+        let mut j = i;
+        while j < slots.len() && slots[j] == level {
+            j += 1;
+        }
+        if level != 0 {
+            parts.push(format!(
+                "{}-{} {}",
+                clock(start_minute + i * 15),
+                clock(start_minute + j * 15),
+                TIME_PROGRAM_LEVELS[level as usize]
+            ));
+        }
+        i = j;
+    }
+    let schedule = if parts.is_empty() {
+        "Off".to_string()
+    } else {
+        parts.join(", ")
+    };
+
+    let summary_parts: Vec<String> = (1..=3u8)
+        .filter_map(|lvl| {
+            let n = slots.iter().filter(|&&l| l == lvl).count();
+            (n > 0).then(|| {
+                format!(
+                    "{} {}",
+                    TIME_PROGRAM_LEVELS[lvl as usize],
+                    duration_short(n * 15)
+                )
+            })
+        })
+        .collect();
+    let summary = if summary_parts.is_empty() {
+        "Off".to_string()
+    } else {
+        summary_parts.join(", ")
+    };
+
+    (schedule, summary, slots)
+}
+
 fn pad_to_4(bytes: &[u8], signed: bool) -> [u8; 4] {
     let mut result = if signed && !bytes.is_empty() && bytes[bytes.len() - 1] & 0x80 != 0 {
         [0xFF; 4]
@@ -525,6 +553,22 @@ fn day_of_week(year: i32, month: u8, day: u8) -> u8 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn test_time_program_clock_times_and_summary() {
+        // 0x40 = 01 00 00 00 -> first quarter L1; 0xff = four quarters L3
+        let bytes = [0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff];
+        let (schedule, summary, slots) = decode_time_program(&bytes, 480);
+        assert_eq!(schedule, "08:00-08:15 L1, 15:00-16:00 L3");
+        assert_eq!(summary, "L1 15 min, L3 1 h");
+        assert_eq!(slots.len(), 32);
+        let (off, off_summary, _) = decode_time_program(&[0u8; 8], 960);
+        assert_eq!(off, "Off");
+        assert_eq!(off_summary, "Off");
+        let (full, full_summary, _) = decode_time_program(&[0xffu8; 8], 960);
+        assert_eq!(full, "16:00-24:00 L3");
+        assert_eq!(full_summary, "L3 8 h");
+    }
 
     #[test]
     fn test_build_mqtt_payload_byte() {
