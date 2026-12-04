@@ -27,6 +27,9 @@ and this project uses Calendar Versioning (`YYYY.M.D`).
   without a name or topic prefix.
 
 ### Fixed
+- `MQTT_CLEAR_ON_START` no longer clears the retained `diagnostics` topic: HA
+  rendered the bridge sensor templates against the empty payload and logged
+  "value_json is undefined" about 15 times per restart.
 - **Duration counters carry seconds, not minutes**: the five `counter`
   registers (filter remaining run-time, filter run-time, filter warning
   threshold, total and fan operating hours) were labelled `min` in Home

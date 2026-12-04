@@ -967,8 +967,10 @@ impl NovusConnector {
             }
         }
 
-        // Clear well-known app topics
-        for topic in &["status", "info", "config", "diagnostics"] {
+        // Clear well-known app topics. Not "diagnostics": HA renders its
+        // templates against an empty payload ("value_json is undefined"),
+        // and it is republished right away (sensors expire after 120 s).
+        for topic in &["status", "info", "config"] {
             mqtt.publish_retain(topic, "").await;
             cleared += 1;
         }
