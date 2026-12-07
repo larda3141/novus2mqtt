@@ -950,7 +950,7 @@ sensors:
       unit_of_meas: °C
       icon: mdi:thermometer
       expire_after: 300
-  description: 'Version LEFT: Intake air temperature [t_int]. Version RIGHT: Extract air temperature [t_ext]'
+  description: 'Version LEFT: Intake air temperature [t_int]. Version RIGHT: Extract air temperature [t_ext]. On DEF models the intake probe sits after the integrated defroster (manual sensor diagram), so it stays near the frost protection threshold while the defroster heats, not at the outdoor temperature.'
   throttle:
     min_change: 0.2
     max_interval: 300
@@ -976,7 +976,7 @@ sensors:
       unit_of_meas: °C
       icon: mdi:thermometer
       expire_after: 300
-  description: 'Version LEFT: Exhaust air [t_exh]. Version RIGHT: Supply air temperature [t_sup]'
+  description: 'Manual: T4 = exhaust air on LEFT units, supply air on RIGHT units. The T number of this address is not confirmed: on a LEFT unit (2026-12) it reads the extract air, which the manual assigns to T3, so 0x83/0x84 may be T3/T4. Set the real role in device.yaml temperature_sensors.'
   throttle:
     min_change: 0.2
     max_interval: 300
@@ -1002,7 +1002,7 @@ sensors:
       unit_of_meas: °C
       icon: mdi:thermometer
       expire_after: 300
-  description: 'Version LEFT: Extract air [t_ext].Version RIGHT: Intake air temperature [t_int]'
+  description: 'Manual: T3 = extract air on LEFT units, intake air on RIGHT units. The T number of this address is not confirmed: on a LEFT unit (2026-12) it reads the exhaust air, which the manual assigns to T4, so 0x83/0x84 may be T3/T4. Set the real role in device.yaml temperature_sensors.'
   throttle:
     min_change: 0.2
     max_interval: 300

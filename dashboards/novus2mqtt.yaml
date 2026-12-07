@@ -11,7 +11,9 @@
 # (and optionally MEM_DUMP_DAILY_AT) or press "Request memory dump", otherwise
 # the Settings view stays empty after a bridge restart.
 #
-# The heat-recovery efficiency finds the four probes by their role in the
+# The heat-recovery efficiency is computed on the supply side and the exhaust
+# side; the lower plausible value is shown (a drifting probe can push one side
+# above 100 %). It finds the four probes by their role in the
 # entity name (Intake, Supply, Extract, Exhaust), so it follows the probe roles
 # set in device.yaml.
 title: Paul Novus
@@ -84,9 +86,18 @@ views:
                   {%- endif -%}
                 {%- endif -%}
               {%- endfor -%}
-              {%- if none not in [ns.intake, ns.supply, ns.extract] and (ns.extract - ns.intake) | abs >= 3 -%}
-              **Heat recovery:** {{ ((ns.supply - ns.intake) / (ns.extract - ns.intake) * 100) | round(0) | int }} % of the extract-air heat goes back into the supply air
+              {%- if none not in [ns.intake, ns.supply, ns.extract, ns.exhaust] and (ns.extract - ns.intake) | abs >= 8 -%}
+                {%- set d = ns.extract - ns.intake -%}
+                {%- set sup = (ns.supply - ns.intake) / d -%}
+                {%- set exh = (ns.extract - ns.exhaust) / d -%}
+                {%- set ok = [sup, exh] | select('le', 1.0) | select('ge', 0.3) | list -%}
+              {%- endif -%}
+              {%- if ok is defined and ok -%}
+              **Heat recovery:** {{ (100 * ok | min) | round(0) | int }} % (supply side {{ (100 * sup) | round(0) | int }} %, exhaust side {{ (100 * exh) | round(0) | int }} %)
               {%- if is_state('sensor.sys_air_path', 'Bypass') %} (bypass open, recovery intentionally off){% endif %}.
+              {%- if ok | length < 2 %} One side is above 100 %, so a probe reads off; the plausible side is shown.{% endif %}
+              {%- elif ok is defined -%}
+              **Heat recovery:** the probe readings are not plausible (supply side {{ (100 * sup) | round(0) | int }} %, exhaust side {{ (100 * exh) | round(0) | int }} %).
               {%- else -%}
               **Heat recovery:** not meaningful while indoor and outdoor temperatures are this close.
               {%- endif %}

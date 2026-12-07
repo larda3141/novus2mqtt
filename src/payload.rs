@@ -460,6 +460,11 @@ fn message_code_name(code: u8) -> Option<&'static str> {
         0xC1 => "Too many bus devices",
         0xC2 => "Fan slave missing",
         0xC3 => "Fan slave communication error",
+        // 0xC4 / 0xC7 come from novus300_Rs485 (BenPru). The manual lists the
+        // bus errors in the order bus version, too many devices, fan slave
+        // missing, fan slave comm, defroster comm, heater comm, GHE flap comm,
+        // general comm, heating, control unit (LED codes 91-99 and 26), which
+        // would make 0xC4 the defroster and 0xC7 general. Unconfirmed.
         0xC4 => "Communication error",
         0xC5 => "Heater communication error",
         0xC6 => "Ground heat exchanger flap communication error",

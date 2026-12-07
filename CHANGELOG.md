@@ -27,6 +27,15 @@ and this project uses Calendar Versioning (`YYYY.M.D`).
   without a name or topic prefix.
 
 ### Fixed
+- Dashboard: heat recovery is computed on the supply side and the exhaust side
+  and the lower plausible value is shown. With a drifting extract probe the
+  supply-side formula alone showed impossible values such as 116 %.
+- Probe descriptions: the intake probe of DEF models sits after the integrated
+  defroster (manual sensor diagram); the T numbers of 0x83/0x84 are marked
+  unconfirmed, as the roles seen on a LEFT unit fit the manual only with T3/T4
+  swapped. Topics and entity IDs are unchanged.
+- Message codes 0xC4/0xC7: noted that the manual's error order suggests
+  defroster / general the other way round (unconfirmed, names unchanged).
 - `MQTT_CLEAR_ON_START` no longer clears the retained `diagnostics` topic: HA
   rendered the bridge sensor templates against the empty payload and logged
   "value_json is undefined" about 15 times per restart.
