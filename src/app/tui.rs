@@ -240,7 +240,7 @@ impl NovusConnector {
 
         // Build the full prefix to match tracing's human formatter:
         //   <dim>TS</dim> [t+ Δ]  <green>INFO</green> <dim>reg</dim>: body
-        let wall = humantime::format_rfc3339_micros(std::time::SystemTime::now()).to_string();
+        let wall = crate::rfc3339(std::time::SystemTime::now(), 6).unwrap_or_default();
         let (total, delta) = crate::logging::peek_elapsed();
         let hms = |t: u64| format!("{:02}:{:02}:{:02}", t / 3600, (t / 60) % 60, t % 60);
         let delta_str = match delta {

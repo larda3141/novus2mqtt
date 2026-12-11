@@ -336,3 +336,25 @@ async fn run_bridge(cli: Cli) {
 
     drop(lock_file);
 }
+
+/// RFC 3339 UTC timestamp of `at` with `digits` fractional digits (0, 3, 6 or 9).
+pub(crate) fn rfc3339(at: std::time::SystemTime, digits: u8) -> Option<String> {
+    let dt = time::OffsetDateTime::from(at);
+    let step = 10u32.pow(9 - u32::from(digits.min(9)));
+    let dt = dt.replace_nanosecond(dt.nanosecond() / step * step).ok()?;
+    dt.format(&time::format_description::well_known::Rfc3339)
+        .ok()
+}
+
+#[cfg(test)]
+mod rfc3339_tests {
+    use super::rfc3339;
+    use std::time::{Duration, UNIX_EPOCH};
+
+    #[test]
+    fn formats_seconds_and_micros() {
+        let at = UNIX_EPOCH + Duration::new(1_796_344_590, 507_123_456);
+        assert_eq!(rfc3339(at, 0).unwrap(), "2026-12-04T00:36:30Z");
+        assert_eq!(rfc3339(at, 6).unwrap(), "2026-12-04T00:36:30.507123Z");
+    }
+}

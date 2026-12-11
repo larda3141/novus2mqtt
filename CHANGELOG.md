@@ -27,6 +27,12 @@ and this project uses Calendar Versioning (`YYYY.M.D`).
   without a name or topic prefix.
 
 ### Fixed
+- Dependencies: serde_json 1.0.157 (RUSTSEC-2026-0649, -0650, -0659); all
+  compatible crates updated; sysinfo 0.40 and blake2 0.11. humantime (unmaintained)
+  replaced by the time crate, serde_yaml_ng (on unmaintained unsafe-libyaml) by
+  serde_norway. cargo audit reports no vulnerabilities and no warnings.
+- CI: actions/checkout v5.1.0, cache v6.1.0, upload-artifact v7.0.2 (Node 24),
+  action-gh-release v3.0.4, actions-rust-cross v1.0.8, install-action v2.90.11.
 - Dashboard: heat recovery is computed on the supply side and the exhaust side
   and the lower plausible value is shown. With a drifting extract probe the
   supply-side formula alone showed impossible values such as 116 %.

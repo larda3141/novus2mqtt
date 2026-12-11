@@ -53,19 +53,7 @@ impl PerformanceMonitor {
 
     /// Take a snapshot of current metrics including system stats.
     pub fn snapshot(&self) -> MetricsSnapshot {
-        let mut sys = System::new();
-        let pid = sysinfo::get_current_pid().ok();
-
-        let (memory_mb, cpu) = if let Some(pid) = pid {
-            sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
-            if let Some(proc_) = sys.process(pid) {
-                (proc_.memory() as f64 / 1024.0 / 1024.0, proc_.cpu_usage())
-            } else {
-                (0.0, 0.0)
-            }
-        } else {
-            (0.0, 0.0)
-        };
+        let (memory_mb, cpu) = own_process_stats().unwrap_or((0.0, 0.0));
 
         MetricsSnapshot {
             uptime_seconds: self.start_time.elapsed().as_secs_f64(),
@@ -93,14 +81,15 @@ impl PerformanceMonitor {
 
     /// Get current memory usage in MB.
     pub fn memory_usage_mb(&self) -> f64 {
-        let mut sys = System::new();
-        let pid = sysinfo::get_current_pid().ok();
-        if let Some(pid) = pid {
-            sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
-            if let Some(proc_) = sys.process(pid) {
-                return proc_.memory() as f64 / 1024.0 / 1024.0;
-            }
-        }
-        0.0
+        own_process_stats().map_or(0.0, |(mb, _)| mb)
     }
+}
+
+/// Memory (MB) and CPU (%) of this process; None if sysinfo cannot read them.
+fn own_process_stats() -> Option<(f64, f32)> {
+    let pid = sysinfo::get_current_pid().ok()?;
+    let mut sys = System::new().ok()?;
+    sys.refresh_processes(sysinfo::ProcessesToUpdate::Some(&[pid]), true);
+    let proc_ = sys.process(pid)?;
+    Some((proc_.memory() as f64 / 1024.0 / 1024.0, proc_.cpu_usage()))
 }

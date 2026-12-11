@@ -614,13 +614,13 @@ mod tests {
 
     fn cfg_class(class: &str, len: u32) -> Option<PayloadConfig> {
         let yaml = format!("length: {len}\ntype: byte\nclass: {class}\n");
-        Some(serde_yaml_ng::from_str(&yaml).unwrap())
+        Some(serde_norway::from_str(&yaml).unwrap())
     }
 
     #[test]
     fn test_counter_days_are_16_bit() {
         let cfg: Option<PayloadConfig> =
-            Some(serde_yaml_ng::from_str("length: 5\ntype: counter\n").unwrap());
+            Some(serde_norway::from_str("length: 5\ntype: counter\n").unwrap());
         // 4 years, 315 days (0x013b), 17:30
         let payload = build_mqtt_payload(&cfg, &[0x1e, 0x11, 0x3b, 0x01, 0x04]);
         let expected = ((4 * 365 + 315) * 24 + 17) * 3600 + 30 * 60;

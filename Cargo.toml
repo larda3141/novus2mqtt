@@ -27,24 +27,27 @@ clap = { version = "4", features = ["derive", "env"] }
 # Serialization
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-# serde_yaml_ng is the actively-maintained drop-in replacement for the
-# unmaintained `serde_yaml` (RUSTSEC-2024-0320). Same module path, same API.
-serde_yaml_ng = "0.10"
+# serde_norway: maintained serde_yaml fork on unsafe-libyaml-norway (serde_yaml
+# RUSTSEC-2024-0320 and serde_yaml_ng's unsafe-libyaml RUSTSEC-2024-0449 are
+# unmaintained). Same API.
+serde_norway = "0.9"
 
 # Logging
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
 tracing-appender = "0.2"
-humantime = "2"
+# RFC 3339 timestamps (already in the tree via tracing-appender);
+# replaces humantime, unmaintained (RUSTSEC-2026-0542).
+time = { version = "0.3", features = ["formatting"] }
 
 # System metrics
-sysinfo = "0.32"
+sysinfo = "0.40"
 
 # systemd readiness + watchdog (Type=notify, WatchdogSec=)
 sd-notify = "0.5"
 
 # Hashing (device ID)
-blake2 = "0.10"
+blake2 = "0.11"
 
 # Error handling
 anyhow = "1"

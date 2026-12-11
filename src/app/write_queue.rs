@@ -314,7 +314,7 @@ mod write_override_tests {
     #[test]
     fn maps_stored_value_to_panel_frame() {
         let cfg: PayloadConfig =
-            serde_yaml_ng::from_str("length: 1\ntype: byte\nwrite_hex:\n  '01': '01 90 00 00'\n")
+            serde_norway::from_str("length: 1\ntype: byte\nwrite_hex:\n  '01': '01 90 00 00'\n")
                 .unwrap();
         assert_eq!(
             write_override(Some(&cfg), &[0x01]),

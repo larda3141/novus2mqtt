@@ -29,7 +29,7 @@ jobs:
       # taiki-e/install-action ships pre-built cargo-audit binaries, so we don't
       # rebuild it from source every run (was ~5 min) and we get a pinned version.
       - name: Install cargo-audit
-        uses: taiki-e/install-action@58e862542551f667fa44c8a2a4a1d64ad477c96a  # v2.75.17
+        uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83  # v2.90.11
         with:
           tool: cargo-audit
 

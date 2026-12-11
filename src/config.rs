@@ -212,7 +212,7 @@ impl DeviceConfig {
     pub fn load(path: &Path) -> Result<Self> {
         let device_content = std::fs::read_to_string(path)
             .with_context(|| format!("Failed to read config file: {}", path.display()))?;
-        let mut yaml: DeviceYaml = serde_yaml_ng::from_str(&device_content)
+        let mut yaml: DeviceYaml = serde_norway::from_str(&device_content)
             .with_context(|| format!("Invalid YAML in config file: {}", path.display()))?;
 
         let registers_path = std::env::var("NOVUS_REGISTERS")
@@ -230,7 +230,7 @@ impl DeviceConfig {
             )
         })?;
         let registers: RegistersYaml =
-            serde_yaml_ng::from_str(&registers_content).with_context(|| {
+            serde_norway::from_str(&registers_content).with_context(|| {
                 format!(
                     "Invalid YAML in registers file: {}",
                     registers_path.display()
@@ -531,11 +531,11 @@ mod tests {
     }
 
     fn entity(topic: &str) -> EntityEntry {
-        serde_yaml_ng::from_str(&format!("address: '0x01'\ntopic: {topic}\n")).unwrap()
+        serde_norway::from_str(&format!("address: '0x01'\ntopic: {topic}\n")).unwrap()
     }
 
     fn config_with(children: Vec<ChildDeviceConfig>) -> DeviceConfig {
-        let mut yaml: DeviceYaml = serde_yaml_ng::from_str(
+        let mut yaml: DeviceYaml = serde_norway::from_str(
             "device:\n  name: Unit\n  manufacturer: Maker\n  model: M1\n  hw_version: HW\n",
         )
         .unwrap();
@@ -601,7 +601,7 @@ mod tests {
     }
 
     fn config_with_device(extra: &str) -> DeviceConfig {
-        let yaml: DeviceYaml = serde_yaml_ng::from_str(&format!(
+        let yaml: DeviceYaml = serde_norway::from_str(&format!(
             "device:\n  name: Unit\n  manufacturer: Maker\n  model: M1\n{extra}"
         ))
         .unwrap();

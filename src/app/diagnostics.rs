@@ -86,7 +86,7 @@ impl NovusConnector {
             "cpu_percent": (snapshot.cpu_percent * 10.0).round() / 10.0,
             "cpu_temp": cpu_temp,
             "ip_address": ip_address,
-            "last_dump": self.last_dump.map(|(at, _)| humantime::format_rfc3339_seconds(at).to_string()),
+            "last_dump": self.last_dump.and_then(|(at, _)| crate::rfc3339(at, 0)),
             "last_dump_trigger": self.last_dump.map(|(_, trigger)| trigger),
         });
 
