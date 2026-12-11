@@ -8,6 +8,9 @@ and this project uses Calendar Versioning (`YYYY.M.D`).
 ## [Unreleased] - 2026-11-14
 
 ### Added
+- `deploy/systemd-hardening.conf`: systemd sandbox drop-in (serial, LAN-only
+  network, read-only filesystem, no capabilities, syscall filter);
+  `systemd-analyze security` 9.2 -> 1.4.
 - **Home Assistant child devices** (HA 2026.11+): parts of the unit now appear as
   their own devices below "Paul Novus 300" — Fan Levels, Time Program, Sensor
   Input, Bypass, Frost Protection, Post Heating, Ground Heat Exchanger, Filter,

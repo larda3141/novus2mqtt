@@ -360,6 +360,15 @@ For production use, run novus2mqtt as a system service that starts on boot and r
    Keep `ACTIVITY_LOG=false` under systemd, or the per-register lines rotate
    the connect/disconnect history out of the journal within hours.
 
+   For a tighter sandbox, add the drop-in
+   [deploy/systemd-hardening.conf](deploy/systemd-hardening.conf) as
+   `/etc/systemd/system/novus2mqtt.service.d/hardening.conf`. It limits the
+   bridge to USB serial devices, private-network IP traffic, a read-only
+   filesystem (except the capture folder), no capabilities and the
+   `@system-service` system calls; `systemd-analyze security novus2mqtt`
+   drops from 9.2 (unsafe) to 1.4 (OK). Adjust `ReadWritePaths` and
+   `IPAddressAllow` to your setup.
+
 4. Enable and start:
    ```bash
    sudo systemctl daemon-reload
