@@ -38,7 +38,7 @@ tracing-subscriber = { version = "0.3", features = ["json", "env-filter"] }
 tracing-appender = "0.2"
 # RFC 3339 timestamps (already in the tree via tracing-appender);
 # replaces humantime, unmaintained (RUSTSEC-2026-0542).
-time = { version = "0.3", features = ["formatting"] }
+time = { version = "0.3", features = ["formatting", "parsing"] }
 
 # System metrics
 sysinfo = "0.40"

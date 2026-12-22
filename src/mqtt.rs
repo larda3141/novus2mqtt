@@ -316,6 +316,34 @@ impl MqttClient {
         }
     }
 
+    /// Read one retained message, or None if the broker has none for `topic`.
+    /// Call before any other subscription exists: it consumes from `rx`.
+    pub async fn read_retained(
+        &self,
+        rx: &mut mpsc::Receiver<IncomingMessage>,
+        topic: &str,
+        timeout: Duration,
+    ) -> Option<Vec<u8>> {
+        let full_topic = self.resolve_topic(topic, true);
+        if let Err(e) = self.client.subscribe(&full_topic, QoS::AtLeastOnce).await {
+            warn!(topic = %full_topic, error = %e, "MQTT: could not read retained topic");
+            return None;
+        }
+        let read = async {
+            while let Some(msg) = rx.recv().await {
+                if msg.topic == full_topic {
+                    return Some(msg.payload);
+                }
+            }
+            None
+        };
+        let payload = tokio::time::timeout(timeout, read).await.ok().flatten();
+        if let Err(e) = self.client.unsubscribe(&full_topic).await {
+            warn!(topic = %full_topic, error = %e, "MQTT: unsubscribe failed");
+        }
+        payload.filter(|p| !p.is_empty())
+    }
+
     /// Disconnect from the broker.
     pub async fn disconnect(&self) {
         self.shutting_down.store(true, Ordering::SeqCst);

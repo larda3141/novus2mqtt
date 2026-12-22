@@ -30,6 +30,14 @@ and this project uses Calendar Versioning (`YYYY.M.D`).
   without a name or topic prefix.
 
 ### Fixed
+- Restarting the bridge no longer triggers a memory dump (and with it a ~17 s
+  self-check of the unit) when the retained values are less than 25 h old. The
+  last dump time is read back from the retained diagnostics. Needs
+  `MQTT_CLEAR_ON_START=false`.
+- A dump whose short 0x83 reply got lost is recognised by its data frames, and an
+  unanswered request is retried once after 5 min instead of twice after 30 s.
+- `AUTO_SYNC_TIME` waits until systemd-timesyncd has set the system clock, so a
+  Raspberry Pi does not write a wrong time to the unit right after booting.
 - Dependencies: serde_json 1.0.157 (RUSTSEC-2026-0649, -0650, -0659); all
   compatible crates updated; sysinfo 0.40 and blake2 0.11. humantime (unmaintained)
   replaced by the time crate, serde_yaml_ng (on unmaintained unsafe-libyaml) by

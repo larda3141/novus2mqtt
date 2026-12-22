@@ -80,7 +80,7 @@ All environment variables can be set in a `.env` file (loaded automatically) or 
 | `MQTT_PORT` | MQTT broker port | `1883` |
 | `MQTT_USERNAME` / `MQTT_PASSWORD` | MQTT credentials | None |
 | `MQTT_BASE_PREFIX` | Base topic prefix | `novus2mqtt` |
-| `MQTT_CLEAR_ON_START` | Clear retained topics on startup | `false` |
+| `MQTT_CLEAR_ON_START` | Clear retained topics on startup, e.g. once after renaming topics. Leave it off otherwise: every start then needs a memory dump to fill the settings again | `false` |
 | `MQTT_TLS` / `MQTT_TLS_INSECURE` | TLS settings for MQTT | `false` |
 | `SERIAL_PORT` | Serial device path | `/dev/ttyUSB0` |
 | `SERIAL_BAUDRATE` | Serial baud rate | `9600` |
@@ -94,7 +94,7 @@ All environment variables can be set in a `.env` file (loaded automatically) or 
 | `HASS_DEVICE_DISCOVERY` | Publish device-level discovery | `false` |
 | `HASS_DISCOVERY_MODE` | `startup` or `lazy` | `startup` |
 | `AUTO_SYNC_TIME` | Keep the VMC clock on local time: write date/time when the clock the unit broadcasts is more than 30 s off, at most once per hour (covers the DST change, which the unit does not apply) | `false` |
-| `REQ_MEM_ON_STARTUP` | Request a 0x83 memory dump 15 s after startup, retried up to 3 times until the unit answers. Settings only reach the bus in dumps, so without it they stay unknown after a restart. The TFT flickers for about a second | `false` |
+| `REQ_MEM_ON_STARTUP` | Request a 0x83 memory dump 15 s after startup if the retained values are missing or older than 25 h (always with `MQTT_CLEAR_ON_START=true`, which wipes them); one retry after 5 min. Settings only reach the bus in dumps. Every dump makes the unit run a self-check of about 17 s: the TFT and the air path state flicker, the fans keep running | `false` |
 | `MEM_DUMP_DAILY_AT` | Local time (`HH:MM`) for one memory dump per day, so settings changed on the panel stay current. Empty = off | (empty) |
 | `HIGHLIGHT_UNKNOWN_REGS` | Magenta/cyan alerts for unknown and TBC registers (see [reverse engineering](#reverse-engineering)) | `true` |
 | `ACTIVITY_LOG` | Per-register live logging (`RECV`/`SEND` lines, see [Output formats](#output-formats)) | `false` |

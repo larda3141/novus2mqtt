@@ -72,9 +72,19 @@ const DUMP_STARTUP_DELAY: Duration = Duration::from_secs(15);
 const DUMP_COLLECT_WINDOW: Duration = Duration::from_secs(5);
 /// How long to wait for the unit to answer a dump request.
 const DUMP_ANSWER_TIMEOUT: Duration = Duration::from_secs(10);
-/// Pause between unanswered dump requests, and how many to send.
-const DUMP_RETRY_DELAY: Duration = Duration::from_secs(30);
-const DUMP_MAX_ATTEMPTS: u32 = 3;
+/// Pause between unanswered dump requests, and how many to send. Every request
+/// makes the unit run a ~17 s self-check (panel and 0x1a flicker), even when the
+/// answer gets lost, so retry once at most and not right away.
+const DUMP_RETRY_DELAY: Duration = Duration::from_secs(300);
+const DUMP_MAX_ATTEMPTS: u32 = 2;
+/// A startup dump is skipped while the retained values come from a dump younger
+/// than this: one day (MEM_DUMP_DAILY_AT) plus a margin.
+const DUMP_FRESH_FOR: Duration = Duration::from_secs(25 * 3600);
+/// Shortest payload of a dump chunk. Dumps arrive as 0x85 frames of 49-62 bytes;
+/// the longest single register is about 20.
+const DUMP_CHUNK_MIN_LEN: usize = 40;
+/// How long to wait for the retained diagnostics at startup.
+const RETAINED_READ_TIMEOUT: Duration = Duration::from_secs(3);
 /// Clock drift that triggers a sync.
 const CLOCK_DRIFT_LIMIT_SECS: i64 = 30;
 /// Minimum time between two clock syncs.
@@ -289,7 +299,7 @@ impl NovusConnector {
         serial.connect()?;
 
         // Initialize MQTT client
-        let (mut mqtt, mqtt_rx) = MqttClient::new(
+        let (mut mqtt, mut mqtt_rx) = MqttClient::new(
             &self.config.mqtt_broker,
             self.config.mqtt_port,
             &self.config.mqtt_client_id,
@@ -315,6 +325,13 @@ impl NovusConnector {
         self.build_mar_from_config(&device_config);
         self.build_command_topic_map();
         self.load_address_metadata(&device_config);
+
+        // When was the last dump? Kept in the retained diagnostics, next to the
+        // values it filled: if the broker lost them, this is gone as well.
+        self.last_dump = mqtt
+            .read_retained(&mut mqtt_rx, "diagnostics", RETAINED_READ_TIMEOUT)
+            .await
+            .and_then(|payload| parse_last_dump(&payload));
 
         // Subscribe to command topics
         self.configure_mqtt_subscriptions(&mut mqtt).await;
@@ -371,15 +388,24 @@ impl NovusConnector {
         self.spawn_key_listener();
 
         // Send initial discovery command (opt-in via REQ_MEM_ON_STARTUP)
-        if self.config.req_mem_on_startup {
-            // Give the bus and MQTT a moment, then dump; retried until the unit answers.
+        if !self.config.req_mem_on_startup {
+            info!("Application: skipping startup 0x83 memory-dump (REQ_MEM_ON_STARTUP=false)");
+        } else if !startup_dump_needed(
+            self.config.mqtt_clear_on_start,
+            self.last_dump.map(|(at, _)| at),
+            std::time::SystemTime::now(),
+        ) {
+            info!(
+                last_dump = self.last_dump.and_then(|(at, _)| crate::rfc3339(at, 0)),
+                "Application: skipping startup 0x83 memory-dump, retained values are recent"
+            );
+        } else {
+            // Give the bus and MQTT a moment, then dump.
             self.dump_next_at = Some(Instant::now() + DUMP_STARTUP_DELAY);
             info!(
                 delay_secs = DUMP_STARTUP_DELAY.as_secs(),
                 "Application: startup 0x83 memory-dump scheduled"
             );
-        } else {
-            info!("Application: skipping startup 0x83 memory-dump (REQ_MEM_ON_STARTUP=false)");
         }
 
         info!("Application: initialization complete");
@@ -523,7 +549,11 @@ impl NovusConnector {
 
         // The master answers a dump request with 0x83 from source 0x00 (and
         // sends the whole dump twice); it also dumps by itself, e.g. after power-up.
-        if cmd == 0x83 && message[1] == 0x00 {
+        // That short 0x83 frame can get lost, so while a request is open the data
+        // itself counts too: otherwise the retry causes another self-check.
+        if (cmd == 0x83 && message[1] == 0x00)
+            || (is_dump_chunk(message) && self.dump_request_open())
+        {
             self.note_dump_seen();
         }
 
@@ -1115,12 +1145,18 @@ impl NovusConnector {
         }
     }
 
+    /// True while a dump request (ours or a user's) waits for its answer.
+    fn dump_request_open(&self) -> bool {
+        self.dump_pending_reason
+            .is_some_and(|(_, at)| at.elapsed() <= DUMP_ANSWER_TIMEOUT)
+    }
+
     /// Memory-dump scheduler. Settings only reach the bus in 0x83 dumps, so
-    /// after a restart (MQTT_CLEAR_ON_START wipes retained values) they stay
-    /// unknown until one happens. A request counts as answered only when the
-    /// master's 0x83 reply is seen; unanswered requests are retried. Any dump
-    /// (MQTT-triggered, unit restart) also counts. MEM_DUMP_DAILY_AT adds one
-    /// dump per day at a fixed local time.
+    /// they stay unknown until one happened; retained MQTT values bridge a
+    /// restart (see `startup_dump_needed`). A request counts as answered when
+    /// the master's 0x83 reply or a dump chunk is seen; an unanswered one is
+    /// retried once. Any dump (MQTT-triggered, unit restart) also counts.
+    /// MEM_DUMP_DAILY_AT adds one dump per day at a fixed local time.
     async fn memory_dump_if_due(&mut self) {
         let now = Instant::now();
 
@@ -1163,6 +1199,15 @@ impl NovusConnector {
 
         if self.dump_next_at.is_some_and(|at| now >= at) {
             self.dump_next_at = None;
+            // A dump that arrived while the retry was waiting makes it pointless.
+            if self.dump_attempts > 0
+                && self
+                    .last_dump_seen
+                    .is_some_and(|seen| seen.elapsed() < DUMP_RETRY_DELAY)
+            {
+                self.dump_attempts = 0;
+                return;
+            }
             self.dump_attempts += 1;
             self.dump_requested_at = Some(now);
             self.dump_pending_reason = Some((self.dump_next_reason, now));
@@ -1293,6 +1338,11 @@ impl NovusConnector {
             if last.elapsed() < CLOCK_SYNC_MIN_INTERVAL {
                 return;
             }
+        }
+        // A Raspberry Pi has no battery-backed clock: right after boot its time
+        // is the wrong one. Wait for NTP before correcting the unit.
+        if !system_clock_synced(Path::new("/run/systemd/timesync")) {
+            return;
         }
         self.last_time_sync_ts = Some(Instant::now());
         info!(
@@ -1651,9 +1701,112 @@ pub(crate) fn parse_hh_mm(text: &str) -> Option<i64> {
     ((0..24).contains(&h) && (0..60).contains(&m)).then_some(h * 60 + m)
 }
 
+/// Whether a start needs a memory dump. Not if the retained values are still
+/// there and recent. MQTT_CLEAR_ON_START wipes them, so then always. A time in
+/// the future means the system clock is not set yet, not that the dump is old.
+fn startup_dump_needed(
+    cleared: bool,
+    last_dump: Option<std::time::SystemTime>,
+    now: std::time::SystemTime,
+) -> bool {
+    match last_dump {
+        Some(at) if !cleared => now
+            .duration_since(at)
+            .is_ok_and(|age| age >= DUMP_FRESH_FOR),
+        _ => true,
+    }
+}
+
+/// Last dump (time, trigger) from the retained diagnostics JSON.
+fn parse_last_dump(payload: &[u8]) -> Option<(std::time::SystemTime, &'static str)> {
+    let json: serde_json::Value = serde_json::from_slice(payload).ok()?;
+    let at = time::OffsetDateTime::parse(
+        json.get("last_dump")?.as_str()?,
+        &time::format_description::well_known::Rfc3339,
+    )
+    .ok()?;
+    let trigger = match json.get("last_dump_trigger")?.as_str()? {
+        "bridge_start" => "bridge_start",
+        "periodic" => "periodic",
+        "user" => "user",
+        _ => "unit",
+    };
+    Some((at.into(), trigger))
+}
+
+/// A long data frame from the master: part of a memory dump.
+fn is_dump_chunk(message: &[u8]) -> bool {
+    message.len() >= MSG_HEADER_SIZE + DUMP_CHUNK_MIN_LEN
+        && message[1] == 0x00
+        && message[2] == 0x85
+}
+
+/// systemd-timesyncd creates `synchronized` in its runtime folder once the clock
+/// is set after boot. Without that folder another time service is in charge.
+fn system_clock_synced(timesync_dir: &Path) -> bool {
+    !timesync_dir.exists() || timesync_dir.join("synchronized").exists()
+}
+
 #[cfg(test)]
 mod dump_schedule_tests {
-    use super::parse_hh_mm;
+    use super::*;
+    use std::time::{SystemTime, UNIX_EPOCH};
+
+    fn hours(h: u64) -> SystemTime {
+        UNIX_EPOCH + Duration::from_secs(1_800_000_000 + h * 3600)
+    }
+
+    #[test]
+    fn startup_dump_only_without_recent_values() {
+        assert!(!startup_dump_needed(false, Some(hours(0)), hours(24)));
+        assert!(startup_dump_needed(false, Some(hours(0)), hours(26)));
+        assert!(startup_dump_needed(false, None, hours(0)));
+        // Clearing wipes the values, however recent the dump was.
+        assert!(startup_dump_needed(true, Some(hours(0)), hours(1)));
+        // System clock behind after boot.
+        assert!(!startup_dump_needed(false, Some(hours(5)), hours(0)));
+    }
+
+    #[test]
+    fn last_dump_survives_the_round_trip() {
+        let at = hours(0);
+        let json = json!({"last_dump": crate::rfc3339(at, 0), "last_dump_trigger": "periodic"});
+        assert_eq!(
+            parse_last_dump(json.to_string().as_bytes()),
+            Some((at, "periodic"))
+        );
+        assert_eq!(
+            parse_last_dump(br#"{"last_dump":null,"last_dump_trigger":null}"#),
+            None
+        );
+        assert_eq!(parse_last_dump(b""), None);
+    }
+
+    #[test]
+    fn dump_chunks_differ_from_live_traffic() {
+        let frame = |src: u8, cmd: u8, len: usize| {
+            let mut m = vec![0x01, src, cmd, len as u8, 0, 0];
+            m.resize(MSG_HEADER_SIZE + len, 0);
+            m
+        };
+        assert!(is_dump_chunk(&frame(0x00, 0x85, 0x31)));
+        assert!(is_dump_chunk(&frame(0x00, 0x85, 0x3e)));
+        assert!(!is_dump_chunk(&frame(0x00, 0x85, 3)));
+        assert!(!is_dump_chunk(&frame(0x00, 0x85, 21)));
+        assert!(!is_dump_chunk(&frame(0x04, 0x85, 0x31)));
+        assert!(!is_dump_chunk(&frame(0x00, 0x84, 0x31)));
+    }
+
+    #[test]
+    fn clock_counts_as_synced_only_with_marker() {
+        let dir = std::env::temp_dir().join(format!("novus-timesync-{}", std::process::id()));
+        assert!(system_clock_synced(&dir));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(!system_clock_synced(&dir));
+        std::fs::write(dir.join("synchronized"), "").unwrap();
+        assert!(system_clock_synced(&dir));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
 
     #[test]
     fn hh_mm() {
