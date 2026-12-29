@@ -571,7 +571,7 @@ sensors:
       stat_cla: measurement
       unit_of_meas: s
       icon: mdi:air-filter
-  description: Current remaining run-time of the filter. The filter run-time is decremented daily.
+  description: Current remaining run-time of the filter. It counts down every minute and is set back to the filter run-time (0x3d) when the counter is reset on the panel; the unit then sends 0x3d and 0x3e in one frame.
 - address: '0x40'
   payload:
     length: 1

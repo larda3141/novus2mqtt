@@ -8,6 +8,7 @@ and this project uses Calendar Versioning (`YYYY.M.D`).
 ## [Unreleased] - 2026-11-14
 
 ### Added
+- `MEM_DUMP_WEEKDAY`: run the scheduled memory dump once a week instead of daily.
 - `deploy/systemd-hardening.conf`: systemd sandbox drop-in (serial, LAN-only
   network, read-only filesystem, no capabilities, syscall filter);
   `systemd-analyze security` 9.2 -> 1.4.

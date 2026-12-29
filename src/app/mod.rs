@@ -44,6 +44,7 @@ pub struct AppConfig {
     pub auto_sync_time: bool,
     pub req_mem_on_startup: bool,
     pub mem_dump_daily_at: String,
+    pub mem_dump_weekday: String,
     pub highlight_unknown_regs: bool,
     pub activity_log: bool,
     pub throttle_max_interval: u64,
@@ -78,8 +79,10 @@ const DUMP_ANSWER_TIMEOUT: Duration = Duration::from_secs(10);
 const DUMP_RETRY_DELAY: Duration = Duration::from_secs(300);
 const DUMP_MAX_ATTEMPTS: u32 = 2;
 /// A startup dump is skipped while the retained values come from a dump younger
-/// than this: one day (MEM_DUMP_DAILY_AT) plus a margin.
-const DUMP_FRESH_FOR: Duration = Duration::from_secs(25 * 3600);
+/// than this: the dump interval (a day, or a week with MEM_DUMP_WEEKDAY) plus a
+/// margin.
+const DUMP_FRESH_DAILY: Duration = Duration::from_secs(25 * 3600);
+const DUMP_FRESH_WEEKLY: Duration = Duration::from_secs((7 * 24 + 1) * 3600);
 /// Shortest payload of a dump chunk. Dumps arrive as 0x85 frames of 49-62 bytes;
 /// the longest single register is about 20.
 const DUMP_CHUNK_MIN_LEN: usize = 40;
@@ -388,12 +391,24 @@ impl NovusConnector {
         self.spawn_key_listener();
 
         // Send initial discovery command (opt-in via REQ_MEM_ON_STARTUP)
+        let weekday = parse_weekday(&self.config.mem_dump_weekday);
+        if weekday.is_none() && !self.config.mem_dump_weekday.trim().is_empty() {
+            warn!(
+                value = %self.config.mem_dump_weekday,
+                "Application: MEM_DUMP_WEEKDAY is not a weekday (mon..sun), dumping every day"
+            );
+        }
         if !self.config.req_mem_on_startup {
             info!("Application: skipping startup 0x83 memory-dump (REQ_MEM_ON_STARTUP=false)");
         } else if !startup_dump_needed(
             self.config.mqtt_clear_on_start,
             self.last_dump.map(|(at, _)| at),
             std::time::SystemTime::now(),
+            if weekday.is_some() {
+                DUMP_FRESH_WEEKLY
+            } else {
+                DUMP_FRESH_DAILY
+            },
         ) {
             info!(
                 last_dump = self.last_dump.and_then(|(at, _)| crate::rfc3339(at, 0)),
@@ -1156,7 +1171,8 @@ impl NovusConnector {
     /// restart (see `startup_dump_needed`). A request counts as answered when
     /// the master's 0x83 reply or a dump chunk is seen; an unanswered one is
     /// retried once. Any dump (MQTT-triggered, unit restart) also counts.
-    /// MEM_DUMP_DAILY_AT adds one dump per day at a fixed local time.
+    /// MEM_DUMP_DAILY_AT adds one dump per day at a fixed local time, or per
+    /// week with MEM_DUMP_WEEKDAY.
     async fn memory_dump_if_due(&mut self) {
         let now = Instant::now();
 
@@ -1283,7 +1299,8 @@ impl NovusConnector {
         );
     }
 
-    /// True once per local day when MEM_DUMP_DAILY_AT has passed.
+    /// True once per local day (only on MEM_DUMP_WEEKDAY, if set) when
+    /// MEM_DUMP_DAILY_AT has passed.
     fn daily_dump_due(&mut self) -> bool {
         let Some(target) = parse_hh_mm(&self.config.mem_dump_daily_at) else {
             return false;
@@ -1308,7 +1325,7 @@ impl NovusConnector {
         }
         if minute_of_day >= target && self.last_daily_dump_day != Some(day) {
             self.last_daily_dump_day = Some(day);
-            return true;
+            return dump_day_matches(parse_weekday(&self.config.mem_dump_weekday), day);
         }
         false
     }
@@ -1701,6 +1718,20 @@ pub(crate) fn parse_hh_mm(text: &str) -> Option<i64> {
     ((0..24).contains(&h) && (0..60).contains(&m)).then_some(h * 60 + m)
 }
 
+/// Weekday name (first three letters count) as 0 = Monday .. 6 = Sunday.
+fn parse_weekday(text: &str) -> Option<i64> {
+    let day = text.trim().to_ascii_lowercase();
+    ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+        .iter()
+        .position(|name| day.starts_with(name))
+        .map(|i| i as i64)
+}
+
+/// Whether the dump runs on this day (days since 1970-01-01, a Thursday).
+fn dump_day_matches(weekday: Option<i64>, day: i64) -> bool {
+    weekday.is_none_or(|w| (day + 3).rem_euclid(7) == w)
+}
+
 /// Whether a start needs a memory dump. Not if the retained values are still
 /// there and recent. MQTT_CLEAR_ON_START wipes them, so then always. A time in
 /// the future means the system clock is not set yet, not that the dump is old.
@@ -1708,11 +1739,10 @@ fn startup_dump_needed(
     cleared: bool,
     last_dump: Option<std::time::SystemTime>,
     now: std::time::SystemTime,
+    fresh_for: Duration,
 ) -> bool {
     match last_dump {
-        Some(at) if !cleared => now
-            .duration_since(at)
-            .is_ok_and(|age| age >= DUMP_FRESH_FOR),
+        Some(at) if !cleared => now.duration_since(at).is_ok_and(|age| age >= fresh_for),
         _ => true,
     }
 }
@@ -1758,13 +1788,31 @@ mod dump_schedule_tests {
 
     #[test]
     fn startup_dump_only_without_recent_values() {
-        assert!(!startup_dump_needed(false, Some(hours(0)), hours(24)));
-        assert!(startup_dump_needed(false, Some(hours(0)), hours(26)));
-        assert!(startup_dump_needed(false, None, hours(0)));
+        let daily = |cleared, last, now| startup_dump_needed(cleared, last, now, DUMP_FRESH_DAILY);
+        assert!(!daily(false, Some(hours(0)), hours(24)));
+        assert!(daily(false, Some(hours(0)), hours(26)));
+        assert!(daily(false, None, hours(0)));
         // Clearing wipes the values, however recent the dump was.
-        assert!(startup_dump_needed(true, Some(hours(0)), hours(1)));
+        assert!(daily(true, Some(hours(0)), hours(1)));
         // System clock behind after boot.
-        assert!(!startup_dump_needed(false, Some(hours(5)), hours(0)));
+        assert!(!daily(false, Some(hours(5)), hours(0)));
+
+        let weekly = |now| startup_dump_needed(false, Some(hours(0)), now, DUMP_FRESH_WEEKLY);
+        assert!(!weekly(hours(7 * 24)));
+        assert!(weekly(hours(7 * 24 + 2)));
+    }
+
+    #[test]
+    fn weekday_limits_the_dump() {
+        assert_eq!(parse_weekday("sun"), Some(6));
+        assert_eq!(parse_weekday(" Monday "), Some(0));
+        assert_eq!(parse_weekday(""), None);
+        assert_eq!(parse_weekday("7"), None);
+        // 1970-01-04 (day 3) was a Sunday, 2027-01-03 (day 20821) is one too.
+        assert!(dump_day_matches(Some(6), 3));
+        assert!(dump_day_matches(Some(6), 20_821));
+        assert!(!dump_day_matches(Some(6), 20_820));
+        assert!((0..7).all(|day| dump_day_matches(None, day)));
     }
 
     #[test]

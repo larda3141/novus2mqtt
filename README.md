@@ -94,8 +94,9 @@ All environment variables can be set in a `.env` file (loaded automatically) or 
 | `HASS_DEVICE_DISCOVERY` | Publish device-level discovery | `false` |
 | `HASS_DISCOVERY_MODE` | `startup` or `lazy` | `startup` |
 | `AUTO_SYNC_TIME` | Keep the VMC clock on local time: write date/time when the clock the unit broadcasts is more than 30 s off, at most once per hour (covers the DST change, which the unit does not apply) | `false` |
-| `REQ_MEM_ON_STARTUP` | Request a 0x83 memory dump 15 s after startup if the retained values are missing or older than 25 h (always with `MQTT_CLEAR_ON_START=true`, which wipes them); one retry after 5 min. Settings only reach the bus in dumps. Every dump makes the unit run a self-check of about 17 s: the TFT and the air path state flicker, the fans keep running | `false` |
+| `REQ_MEM_ON_STARTUP` | Request a 0x83 memory dump 15 s after startup if the retained values are missing or older than 25 h, or 169 h with `MEM_DUMP_WEEKDAY` (always with `MQTT_CLEAR_ON_START=true`, which wipes them); one retry after 5 min. Settings only reach the bus in dumps. Every dump makes the unit run a self-check of about 17 s: the TFT and the air path state flicker, the fans keep running | `false` |
 | `MEM_DUMP_DAILY_AT` | Local time (`HH:MM`) for one memory dump per day, so settings changed on the panel stay current. Empty = off | (empty) |
+| `MEM_DUMP_WEEKDAY` | Run that dump only on one weekday (`mon`..`sun`). Every dump makes the unit run a self-check, so once a week is easier on it. Empty = every day | (empty) |
 | `HIGHLIGHT_UNKNOWN_REGS` | Magenta/cyan alerts for unknown and TBC registers (see [reverse engineering](#reverse-engineering)) | `true` |
 | `ACTIVITY_LOG` | Per-register live logging (`RECV`/`SEND` lines, see [Output formats](#output-formats)) | `false` |
 | `THROTTLE_MAX_INTERVAL` | Global heartbeat in seconds (see [MQTT publish throttling](#mqtt-publish-throttling)) | `0` |

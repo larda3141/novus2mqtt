@@ -123,6 +123,10 @@ struct Cli {
     #[arg(long, default_value = "", env = "MEM_DUMP_DAILY_AT")]
     mem_dump_daily_at: String,
 
+    /// Limit MEM_DUMP_DAILY_AT to one weekday (mon..sun). Empty = every day.
+    #[arg(long, default_value = "", env = "MEM_DUMP_WEEKDAY")]
+    mem_dump_weekday: String,
+
     /// Highlight UNKNOWN registers (not in registers.yaml) in magenta and TBC
     /// registers (marked with `tbc: true`) in cyan on the console, once per
     /// session. Useful during reverse-engineering.
@@ -302,6 +306,7 @@ async fn run_bridge(cli: Cli) {
         auto_sync_time: cli.auto_sync_time,
         req_mem_on_startup: cli.req_mem_on_startup,
         mem_dump_daily_at: cli.mem_dump_daily_at.clone(),
+        mem_dump_weekday: cli.mem_dump_weekday.clone(),
         highlight_unknown_regs: cli.highlight_unknown_regs,
         activity_log: cli.activity_log,
         throttle_max_interval: cli.throttle_max_interval,
